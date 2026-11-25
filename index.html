@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Clock It 💸</title>
+  <meta name="description" content="Clock in, clock out, get paid. Timer + professional invoices for Independent Facilitator work." />
+  <meta name="theme-color" content="#1a0b2e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Clock It" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=JetBrains+Mono:wght@500;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <canvas id="confetti"></canvas>
+
+  <main id="app">
+    <!-- ============ CLOCK TAB ============ -->
+    <section class="tab active" id="tab-clock">
+      <header class="hero">
+        <div class="hero-label">TODAY YOU'VE MADE</div>
+        <div class="hero-money" id="hero-money">$0.00</div>
+        <div class="hero-sub">
+          <span class="sticker pink" id="hero-hours">0:00 today</span>
+          <span class="sticker lime" id="hero-period">$0.00 this period</span>
+        </div>
+      </header>
+
+      <div id="reminder-strip"></div>
+      <div id="motivation" class="motivation hidden"></div>
+
+      <div class="card clock-card" id="clock-card"></div>
+
+      <div class="section-head">
+        <h2>Recent sessions</h2>
+        <button class="btn ghost small" id="btn-add-manual">+ Add time manually</button>
+      </div>
+      <div id="recent-list"></div>
+    </section>
+
+    <!-- ============ INVOICES TAB ============ -->
+    <section class="tab" id="tab-invoices">
+      <h1 class="page-title">Invoices 🧾</h1>
+
+      <div class="card">
+        <div class="field-label">Pay period</div>
+        <div class="row wrap gap">
+          <input type="month" id="inv-month" />
+          <div class="seg" id="inv-mode">
+            <button data-mode="first">1st–15th</button>
+            <button data-mode="second">16th–end</button>
+            <button data-mode="custom">Custom</button>
+          </div>
+        </div>
+        <div class="row wrap gap hidden" id="inv-custom">
+          <label>From <input type="date" id="inv-start" /></label>
+          <label>To <input type="date" id="inv-end" /></label>
+        </div>
+      </div>
+
+      <div class="card" id="inv-summary"></div>
+
+      <div class="card">
+        <div class="row wrap gap">
+          <label class="grow">Invoice no. <input type="text" id="inv-no" /></label>
+          <label class="grow">Invoice date <input type="date" id="inv-date" /></label>
+        </div>
+        <div class="row wrap gap mt">
+          <button class="btn primary" id="btn-print">🖨️ Print / Save as PDF</button>
+          <button class="btn lime" id="btn-mark">✅ Mark as invoiced</button>
+        </div>
+        <p class="hint">Tip: in the print screen, choose “Save as PDF,” then upload it to DocuSign for signatures.</p>
+      </div>
+
+      <div class="paper-wrap"><div id="invoice-doc"></div></div>
+
+      <div class="section-head"><h2>Past invoices</h2></div>
+      <div id="past-invoices"></div>
+    </section>
+
+    <!-- ============ NOTES TAB ============ -->
+    <section class="tab" id="tab-notes">
+      <h1 class="page-title">Notes 📝</h1>
+      <div class="card">
+        <textarea id="note-text" rows="3" placeholder="Brain dump here… call Victoria back, ask Mains'l about the elevator invoice, etc."></textarea>
+        <div class="row wrap gap mt">
+          <label class="inline">⏰ Remind me <input type="date" id="note-remind" /></label>
+          <label class="inline check"><input type="checkbox" id="note-pin" /> 📌 Pin</label>
+          <button class="btn primary grow" id="btn-add-note">Add note</button>
+        </div>
+      </div>
+      <div class="row wrap gap">
+        <input type="search" id="note-search" class="grow" placeholder="Search notes…" />
+        <div class="seg" id="note-filter">
+          <button data-f="all" class="on">All</button>
+          <button data-f="remind">⏰</button>
+          <button data-f="pinned">📌</button>
+          <button data-f="done">✅</button>
+        </div>
+      </div>
+      <div id="notes-list"></div>
+    </section>
+
+    <!-- ============ SETTINGS TAB ============ -->
+    <section class="tab" id="tab-settings">
+      <h1 class="page-title">Settings ⚙️</h1>
+
+      <div class="card">
+        <h3>💰 Pay</h3>
+        <label>Hourly rate ($) <input type="number" step="0.01" min="0" data-set="rate" /></label>
+      </div>
+
+      <div class="card">
+        <h3>✨ Gemini</h3>
+        <label>API key
+          <div class="row gap">
+            <input type="password" data-set="apiKey" class="grow" autocomplete="off" placeholder="AIza…" />
+            <button class="btn ghost small" id="btn-toggle-key">👁️</button>
+          </div>
+        </label>
+        <label>Model
+          <input type="text" data-set="model" list="model-list" placeholder="gemini-flash-latest" />
+          <datalist id="model-list"></datalist>
+        </label>
+        <div class="row gap wrap">
+          <button class="btn ghost small" id="btn-test-key">🔌 Test key &amp; load models</button>
+          <span class="hint" id="key-status"></span>
+        </div>
+        <label>Names &amp; terms Gemini should spell right
+          <textarea rows="4" data-set="glossary"></textarea>
+        </label>
+        <p class="hint">Your key stays on this device (saved in this browser only). It's sent only to Google when you tap ✨.</p>
+      </div>
+
+      <div class="card">
+        <h3>🧾 Invoice details</h3>
+        <div class="grid2">
+          <label>Your name <input data-set="vendorName" /></label>
+          <label>Your title <input data-set="vendorTitle" /></label>
+          <label>Your email <input data-set="vendorEmail" /></label>
+          <label>Your phone <input data-set="vendorPhone" /></label>
+          <label>Bill to (FMS) <input data-set="fmsName" /></label>
+          <label>FMS email <input data-set="fmsEmail" /></label>
+          <label>Participant <input data-set="participantName" /></label>
+          <label>UCI <input data-set="participantUCI" /></label>
+          <label>Regional center <input data-set="participantRC" /></label>
+          <label>Service code <input data-set="serviceCode" /></label>
+          <label>Approver name <input data-set="approverName" /></label>
+          <label>Approver title <input data-set="approverTitle" /></label>
+          <label>Invoice no. prefix <input data-set="invoicePrefix" /></label>
+          <label>Next invoice number <input type="number" min="1" data-set="nextInvoiceNum" /></label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>💾 Backup</h3>
+        <p class="hint">Everything lives in this browser. Back up now and then so a cleared cache can't eat your hours!</p>
+        <div class="row gap wrap">
+          <button class="btn ghost" id="btn-export">⬇️ Download backup</button>
+          <label class="btn ghost">⬆️ Restore backup <input type="file" id="file-import" accept="application/json" hidden /></label>
+        </div>
+      </div>
+      <p class="hint center">Clock It v1.0 · made with chaos 💜</p>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button data-tab="clock" class="on"><span>⏱️</span>Clock</button>
+    <button data-tab="invoices"><span>🧾</span>Invoices</button>
+    <button data-tab="notes"><span>📝</span>Notes<b class="badge hidden" id="notes-badge"></b></button>
+    <button data-tab="settings"><span>⚙️</span>Settings</button>
+  </nav>
+
+  <div id="modal-root"></div>
+  <div id="toast-root"></div>
+  <div id="print-root"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
