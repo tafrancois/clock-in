@@ -249,3 +249,24 @@ input[type=date], input[type=time], input[type=month] { color-scheme: dark; }
   #print-root .paper { box-shadow: none; border-radius: 0; margin: 0; zoom: 1 !important; width: 8.5in; min-height: auto; }
   #print-root .missing { color: #1b1b1b; }
 }
+
+/* ---------- v1.1: official invoices + import ---------- */
+.wide-seg { display: flex; width: 100%; margin-bottom: 4px; }
+.wide-seg button { flex: 1; padding: 11px 8px; font-size: 15px; }
+.mono { font-family: var(--mono); }
+.right { text-align: right; }
+.import-card { border-color: var(--cyan); background: linear-gradient(160deg, #1f2a5a, var(--card)); }
+.import-card .btn { width: 100%; }
+.tag.yellow { background: var(--yellow); color: #1a0b2e; }
+.past { cursor: pointer; }
+.past:hover { border-color: var(--cyan); }
+.modal.wide { max-width: 760px; }
+.review { margin: 12px 0; }
+.review.off { opacity: .45; }
+.r-items { margin-top: 10px; }
+.r-item { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px dashed var(--line); font-size: 14px; line-height: 1.4; }
+.r-item .mono { min-width: 62px; font-size: 13px; }
+.r-item small { color: var(--muted); }
+.warn-card { border-color: var(--orange); }
+.warn-card ul { margin: 6px 0 0; padding-left: 20px; color: var(--muted); font-size: 14px; }
+.section-head small { font-size: 13px; font-weight: 600; }

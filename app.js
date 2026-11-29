@@ -35,7 +35,22 @@ const DEFAULT_SETTINGS = {
 };
 
 /* ---------------- state ---------------- */
-let S = loadState();
+let S = migrate(loadState());
+function migrate(st) {
+  // v1 invoices stored only entryIds; give them frozen line items
+  st.invoices = st.invoices.map((v) => {
+    if (v.items) return v;
+    const es = st.entries.filter((e) => (v.entryIds || []).includes(e.id)).sort((a, b) => new Date(a.start) - new Date(b.start));
+    const r = Number(st.settings.rate) || 150;
+    const items = es.map((e) => {
+      const mn = Math.max(0, Math.floor(new Date(e.end) / 60000) - Math.floor(new Date(e.start) / 60000));
+      const sd = new Date(e.start), ed = new Date(e.end), p2 = (n) => String(n).padStart(2, '0');
+      return { day: `${sd.getFullYear()}-${p2(sd.getMonth() + 1)}-${p2(sd.getDate())}`, startTime: `${p2(sd.getHours())}:${p2(sd.getMinutes())}`, endTime: `${p2(ed.getHours())}:${p2(ed.getMinutes())}`, minutes: mn, desc: e.desc || e.raw || '', amount: Math.round(mn * r / 60 * 100) / 100 };
+    });
+    return { id: v.id || Math.random().toString(36).slice(2), no: v.no, date: v.date, start: v.start, end: v.end, rate: r, items, minutes: v.minutes, amount: v.amount, source: 'app', savedAt: new Date().toISOString() };
+  });
+  return st;
+}
 function loadState() {
   try {
     const d = JSON.parse(localStorage.getItem(STORE_KEY));
@@ -334,8 +349,10 @@ function entryRow(e, opts = {}) {
   const d = new Date(e.start);
   const today = sameDay(d, new Date());
   const tags = [];
-  if (!e.desc) tags.push(`<span class="tag warn">needs ✨ polish</span>`);
-  if (e.invoiceNo) tags.push(`<span class="tag inv">${esc(e.invoiceNo)}</span>`);
+  if (!e.desc && !e.invoiceNo) tags.push(`<span class="tag warn">needs ✨ polish</span>`);
+  if (e.invoiceNo) tags.push(`<span class="tag inv">🧾 ${esc(e.invoiceNo)}</span>`);
+  if (e.source === 'import') tags.push(`<span class="tag yellow">📤 imported</span>`);
+  if (e.approxTime) tags.push(`<span class="tag warn">time estimated</span>`);
   const text = e.desc ? esc(e.desc) : e.raw ? `<span class="raw">“${esc(e.raw)}”</span>` : `<span class="raw">No notes yet. Tap to add.</span>`;
   return `<div class="entry" data-id="${e.id}">
     <div class="when"><b>${today ? 'Today' : fmtDate(d).slice(0, 5)}</b>${fmtTime(e.start)}<br>${fmtTime(e.end)}</div>
@@ -345,8 +362,14 @@ function entryRow(e, opts = {}) {
 }
 function bindEntryRows(root) { $$('.entry', root).forEach((r) => (r.onclick = () => openEntryModal(r.dataset.id))); }
 
+let showAllLog = false;
 function renderRecent() {
-  const list = [...S.entries].sort((a, b) => new Date(b.start) - new Date(a.start)).slice(0, 12);
+  const all = [...S.entries].sort((a, b) => new Date(b.start) - new Date(a.start));
+  const list = showAllLog ? all : all.slice(0, 12);
+  const more = $('#btn-more');
+  more.classList.toggle('hidden', all.length <= 12);
+  more.textContent = showAllLog ? 'Show fewer' : `Show all ${all.length} sessions`;
+  more.onclick = () => { showAllLog = !showAllLog; renderRecent(); };
   const root = $('#recent-list');
   root.innerHTML = list.length ? list.map((e) => entryRow(e)).join('') : `<div class="empty">No sessions yet. Smash that CLOCK IN button! 👆</div>`;
   bindEntryRows(root);
@@ -541,78 +564,80 @@ function bestFlash(models) {
   return ok.sort((a, b) => score(b) - score(a))[0] || models[0];
 }
 
-async function generate(model, userText) {
-  const body = {
-    systemInstruction: { parts: [{ text: systemPrompt() }] },
-    contents: [{ role: 'user', parts: [{ text: userText }] }],
-  };
-  const j = await geminiFetch(`models/${model.replace(/^models\//, '')}:generateContent`, { method: 'POST', body: JSON.stringify(body) });
-  const parts = j.candidates?.[0]?.content?.parts || [];
-  const text = parts.filter((p) => p.text && !p.thought).map((p) => p.text).join('').trim();
-  if (!text) throw new Error('Gemini returned nothing' + (j.promptFeedback?.blockReason ? ` (${j.promptFeedback.blockReason})` : '') + '. Try again?');
-  return text.replace(/^["“]|["”]$/g, '').replace(/^DESCRIPTION:\s*/i, '').trim();
-}
-
-async function polishText(raw, date, minutes) {
-  if (!S.settings.apiKey.trim()) {
-    throw new Error('Add your Gemini API key in ⚙️ Settings first!');
-  }
-  const userText = `Date: ${fmtDate(date)}. Time worked: ${hm(minutes)}.\n\nNOTES: ${raw}\n\nDESCRIPTION:`;
+/* One Gemini call with automatic model fallback (retired/misspelled model → best Flash on the key). */
+async function callGemini(body) {
+  if (!S.settings.apiKey.trim()) throw new Error('Add your Gemini API key in ⚙️ Settings first!');
+  const run = (model) => geminiFetch(`models/${model.replace(/^models\//, '')}:generateContent`, { method: 'POST', body: JSON.stringify(body) });
   const model = (S.settings.model || 'gemini-flash-latest').trim();
   try {
-    return await generate(model, userText);
+    return await run(model);
   } catch (err) {
-    // model retired or misspelled → find a working Flash model automatically
     if (err.status === 404 || /not found|not supported/i.test(err.message)) {
       const best = bestFlash(await listModels());
       if (!best) throw err;
-      const out = await generate(best, userText);
+      const j = await run(best);
       S.settings.model = best; save();
       toast(`Switched to ${best} 🔁`);
-      return out;
+      return j;
     }
     if (err.status === 429) throw new Error('Gemini says slow down (rate limit). Wait a sec and try again.');
     if (err.status === 400 && /api key/i.test(err.message)) throw new Error("That API key isn't working. Check it in ⚙️ Settings.");
     throw err;
   }
 }
+function textOf(j) {
+  const parts = j.candidates?.[0]?.content?.parts || [];
+  const text = parts.filter((p) => p.text && !p.thought).map((p) => p.text).join('').trim();
+  if (!text) throw new Error('Gemini returned nothing' + (j.promptFeedback?.blockReason ? ` (${j.promptFeedback.blockReason})` : '') + '. Try again?');
+  return text;
+}
+
+async function polishText(raw, date, minutes) {
+  const userText = `Date: ${fmtDate(date)}. Time worked: ${hm(minutes)}.\n\nNOTES: ${raw}\n\nDESCRIPTION:`;
+  const j = await callGemini({
+    systemInstruction: { parts: [{ text: systemPrompt() }] },
+    contents: [{ role: 'user', parts: [{ text: userText }] }],
+  });
+  return textOf(j).replace(/^["“]|["”]$/g, '').replace(/^DESCRIPTION:\s*/i, '').trim();
+}
 
 /* =========================================================
-   INVOICES TAB
+   OFFICIAL INVOICES
+   An invoice is a frozen snapshot: it keeps its own line items,
+   so editing raw sessions later never changes a saved invoice.
    ========================================================= */
-const inv = (() => {
-  const p = halfMonth(new Date());
-  const d = new Date();
-  return { mode: d.getDate() <= 15 ? 'first' : 'second', month: `${d.getFullYear()}-${pad(d.getMonth() + 1)}`, start: p.start, end: p.end, no: '', date: isoDay(d), touchedNo: false };
-})();
+const t12 = (t) => { if (!t) return ''; const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${pad(m)} ${h >= 12 ? 'PM' : 'AM'}`; };
+const itemsTotal = (items) => ({ minutes: items.reduce((a, i) => a + (Number(i.minutes) || 0), 0), amount: Math.round(items.reduce((a, i) => a + (Number(i.amount) || 0), 0) * 100) / 100 });
+const nextInvoiceNo = () => S.settings.invoicePrefix + pad(Number(S.settings.nextInvoiceNum) || 1, 3);
 
-function invRange() {
-  if (inv.mode === 'custom') return { start: inv.start, end: inv.end };
-  const [y, m] = inv.month.split('-').map(Number);
-  return halfMonth(new Date(y, m - 1, inv.mode === 'first' ? 1 : 16));
+function itemFromEntry(e) {
+  const mn = entryMin(e);
+  return { day: isoDay(e.start), startTime: hhmm(e.start), endTime: hhmm(e.end), minutes: mn, desc: e.desc || e.raw || '', amount: pay(mn), entryId: e.id, draft: !e.desc };
 }
-function defaultInvoiceNo(list) {
-  const nos = [...new Set(list.map((e) => e.invoiceNo).filter(Boolean))];
-  if (nos.length === 1 && list.every((e) => e.invoiceNo === nos[0])) return nos[0];
-  return S.settings.invoicePrefix + pad(Number(S.settings.nextInvoiceNum) || 1, 3);
+function bumpNextNumber(no) {
+  const p = S.settings.invoicePrefix;
+  if (no.startsWith(p)) {
+    const n = parseInt(no.slice(p.length), 10);
+    if (!isNaN(n) && n >= (Number(S.settings.nextInvoiceNum) || 1)) S.settings.nextInvoiceNum = n + 1;
+  }
 }
 
-function invoiceHTML(list, range, no, dateStr) {
+function invoiceHTML(v) {
   const s = S.settings;
-  const total = list.reduce((a, e) => a + entryMin(e), 0);
-  const totalAmt = list.reduce((a, e) => a + pay(entryMin(e)), 0);
-  const rows = list.map((e) => {
-    const mn = entryMin(e);
-    const desc = e.desc ? esc(e.desc) : e.raw ? `<span class="missing">${esc(e.raw)}</span>` : `<span class="missing">(description needed)</span>`;
-    return `<tr><td class="c-date">${fmtDate(e.start)}</td><td class="c-time">${fmtTime(e.start)} –<br>${fmtTime(e.end)}</td><td class="c-hrs">${hm(mn)}</td><td>${desc}</td><td class="c-amt">${money(pay(mn))}</td></tr>`;
+  const r = Number(v.rate) || rate();
+  const tot = itemsTotal(v.items);
+  const rows = v.items.map((i) => {
+    const desc = !i.desc ? `<span class="missing">(description needed)</span>` : i.draft ? `<span class="missing">${esc(i.desc)}</span>` : esc(i.desc);
+    const time = i.startTime ? `${t12(i.startTime)} –${i.endTime ? `<br>${t12(i.endTime)}` : ''}` : '';
+    return `<tr><td class="c-date">${fmtDate(parseDay(i.day))}</td><td class="c-time">${time}</td><td class="c-hrs">${hm(i.minutes)}</td><td>${desc}</td><td class="c-amt">${money(i.amount)}</td></tr>`;
   }).join('');
   return `<div class="paper">
     <div class="p-top">
       <div class="p-title">INVOICE</div>
       <div class="p-meta">
-        <div><span>Invoice no.</span><b>${esc(no)}</b></div>
-        <div><span>Invoice date</span>${dateStr ? fmtLongDate(parseDay(dateStr)) : ''}</div>
-        <div><span>Service period</span>${periodLabel(range.start, range.end)}</div>
+        <div><span>Invoice no.</span><b>${esc(v.no)}</b></div>
+        <div><span>Invoice date</span>${v.date ? fmtLongDate(parseDay(v.date)) : ''}</div>
+        <div><span>Service period</span>${v.start && v.end ? periodLabel(v.start, v.end) : ''}</div>
       </div>
     </div>
     <div class="p-parties">
@@ -620,15 +645,15 @@ function invoiceHTML(list, range, no, dateStr) {
       <div><h4>Bill to (FMS)</h4><div><b>${esc(s.fmsName)}</b></div><div>${esc(s.fmsEmail)}</div></div>
       <div><h4>Participant</h4><div><b>${esc(s.participantName)}</b></div><div>UCI ${esc(s.participantUCI)}</div><div>${esc(s.participantRC)}</div></div>
     </div>
-    <div class="p-code"><div><b>Service code:</b> ${esc(s.serviceCode)}</div><div><b>Rate:</b> ${money(rate())} per hour, prorated to the minute</div></div>
+    <div class="p-code"><div><b>Service code:</b> ${esc(s.serviceCode)}</div><div><b>Rate:</b> ${money(r)} per hour, prorated to the minute</div></div>
     <h3 class="p-section">Services provided</h3>
     <table>
       <thead><tr><th>Date</th><th>Time</th><th>Hours</th><th>Service provided</th><th class="c-amt">Amount</th></tr></thead>
       <tbody>${rows || `<tr><td colspan="5" style="text-align:center;color:#888;padding:20px">No sessions in this period.</td></tr>`}
-        <tr class="p-total"><td>Total</td><td></td><td>${hm(total)}</td><td></td><td class="c-amt">${money(totalAmt)}</td></tr>
+        <tr class="p-total"><td>Total</td><td></td><td>${hm(tot.minutes)}</td><td></td><td class="c-amt">${money(tot.amount)}</td></tr>
       </tbody>
     </table>
-    <div class="p-due">Total due: ${money(totalAmt)} (${hmWords(total)} at ${money(rate())} per hour)</div>
+    <div class="p-due">Total due: ${money(tot.amount)} (${hmWords(tot.minutes)} at ${money(r)} per hour)</div>
     <div class="p-cert">
       <h3 class="p-section">Certification and approval</h3>
       <div>I certify that all services specified in this invoice have been provided to the participant.</div>
@@ -639,39 +664,67 @@ function invoiceHTML(list, range, no, dateStr) {
   </div>`;
 }
 
+function printInvoice(v) {
+  $('#print-root').innerHTML = invoiceHTML(v);
+  const old = document.title;
+  document.title = `Invoice_${v.no}_${(v.start && v.end ? periodLabel(v.start, v.end) : '').replace(/[ ,–]+/g, '_')}`;
+  setTimeout(() => { window.print(); document.title = old; }, 50);
+}
+
+/* ---------- builder state ---------- */
+const inv = (() => {
+  const d = new Date();
+  const p = halfMonth(d);
+  return { view: 'new', mode: d.getDate() <= 15 ? 'first' : 'second', month: `${d.getFullYear()}-${pad(d.getMonth() + 1)}`, start: p.start, end: p.end, no: '', date: isoDay(d), touchedNo: false, openId: null };
+})();
+function invRange() {
+  if (inv.mode === 'custom') return { start: inv.start, end: inv.end };
+  const [y, m] = inv.month.split('-').map(Number);
+  return halfMonth(new Date(y, m - 1, inv.mode === 'first' ? 1 : 16));
+}
+function draftInvoice() {
+  const range = invRange();
+  const list = entriesIn(range.start, range.end);
+  return { list, v: { no: inv.no, date: inv.date, start: range.start, end: range.end, rate: rate(), items: list.map(itemFromEntry) } };
+}
+
 function renderInvoices() {
+  $$('#inv-view button').forEach((b) => b.classList.toggle('on', b.dataset.v === inv.view));
+  $('#inv-new').classList.toggle('hidden', inv.view !== 'new');
+  $('#inv-past').classList.toggle('hidden', inv.view !== 'past');
+  $('#past-count').textContent = S.invoices.length ? `(${S.invoices.length})` : '';
+  if (inv.view === 'new') renderBuilder(); else renderPast();
+}
+
+function renderBuilder() {
   $('#inv-month').value = inv.month;
   $$('#inv-mode button').forEach((b) => b.classList.toggle('on', b.dataset.mode === inv.mode));
   $('#inv-custom').classList.toggle('hidden', inv.mode !== 'custom');
   $('#inv-month').classList.toggle('hidden', inv.mode === 'custom');
   $('#inv-start').value = inv.start; $('#inv-end').value = inv.end;
-
-  const range = invRange();
-  const list = entriesIn(range.start, range.end);
-  if (!inv.touchedNo) inv.no = defaultInvoiceNo(list);
+  if (!inv.touchedNo) inv.no = nextInvoiceNo();
   $('#inv-no').value = inv.no;
   $('#inv-date').value = inv.date;
 
-  const total = list.reduce((a, e) => a + entryMin(e), 0);
-  const amt = list.reduce((a, e) => a + pay(entryMin(e)), 0);
+  const { list, v } = draftInvoice();
+  const tot = itemsTotal(v.items);
   const missing = list.filter((e) => !e.desc).length;
-  const sum = $('#inv-summary');
-  sum.innerHTML = `
+  const already = [...new Set(list.map((e) => e.invoiceNo).filter(Boolean))];
+  $('#inv-summary').innerHTML = `
     <div class="inv-stats">
-      <div class="big">${money(amt)}</div>
-      <span class="sticker pink">${hm(total)} hrs</span>
+      <div class="big">${money(tot.amount)}</div>
+      <span class="sticker pink">${hm(tot.minutes)} hrs</span>
       <span class="sticker cyan">${list.length} session${list.length === 1 ? '' : 's'}</span>
     </div>
-    <div class="hint">${periodLabel(range.start, range.end)}${S.running ? ' · ⏱️ the session running now isn\'t included until you clock out' : ''}</div>
+    <div class="hint">Raw hours from your Time Log for ${periodLabel(v.start, v.end)}${S.running ? ' · ⏱️ the session running now isn\'t included until you clock out' : ''}</div>
+    ${already.length ? `<div class="mt"><span class="tag inv">Already on ${already.map(esc).join(', ')}</span> <span class="hint">Saving again with the same number replaces it.</span></div>` : ''}
     ${missing ? `<div class="row wrap gap mt"><span class="tag warn">${missing} need${missing === 1 ? 's' : ''} a polished description</span>
       <button class="btn magic small" id="btn-polish-all">✨ Polish all ${missing}</button></div>` : list.length ? `<div class="mt"><span class="tag ok">All descriptions polished 💅</span></div>` : ''}
-    <div id="inv-entries">${list.map((e) => entryRow(e)).join('')}</div>`;
-  bindEntryRows(sum);
+    <div>${list.map((e) => entryRow(e)).join('')}</div>`;
+  bindEntryRows($('#inv-summary'));
   const pa = $('#btn-polish-all');
   if (pa) pa.onclick = () => polishAll(list.filter((e) => !e.desc), pa);
-
-  $('#invoice-doc').innerHTML = invoiceHTML(list, range, inv.no, inv.date);
-  renderPastInvoices();
+  $('#invoice-doc').innerHTML = invoiceHTML(v);
 }
 
 async function polishAll(list, btn) {
@@ -693,62 +746,319 @@ async function polishAll(list, btn) {
   renderInvoices();
 }
 
-function renderPastInvoices() {
-  const root = $('#past-invoices');
-  const list = [...S.invoices].sort((a, b) => b.no.localeCompare(a.no, undefined, { numeric: true }));
-  root.innerHTML = list.length
-    ? list.map((v) => `<div class="past"><div><b>${esc(v.no)}</b><br><span class="hint">${periodLabel(v.start, v.end)} · ${hm(v.minutes)}</span></div>
-        <div class="row gap"><b style="color:var(--lime)">${money(v.amount)}</b><button class="btn ghost small" data-no="${esc(v.no)}">Open</button></div></div>`).join('')
-    : `<div class="empty">No invoices marked yet.</div>`;
-  $$('button[data-no]', root).forEach((b) => (b.onclick = () => {
-    const v = S.invoices.find((x) => x.no === b.dataset.no);
-    if (!v) return;
-    Object.assign(inv, { mode: 'custom', start: v.start, end: v.end, no: v.no, date: v.date, touchedNo: true });
-    renderInvoices(); scrollTo({ top: 0, behavior: 'smooth' });
-  }));
-}
-
-$('#inv-month').onchange = (e) => { inv.month = e.target.value; inv.touchedNo = false; renderInvoices(); };
-$$('#inv-mode button').forEach((b) => (b.onclick = () => {
-  if (b.dataset.mode === 'custom' && inv.mode !== 'custom') { const r = invRange(); inv.start = r.start; inv.end = r.end; }
-  inv.mode = b.dataset.mode; inv.touchedNo = false; renderInvoices();
-}));
-$('#inv-start').onchange = (e) => { inv.start = e.target.value; inv.touchedNo = false; renderInvoices(); };
-$('#inv-end').onchange = (e) => { inv.end = e.target.value; inv.touchedNo = false; renderInvoices(); };
-$('#inv-no').oninput = (e) => { inv.no = e.target.value; inv.touchedNo = true; $('#invoice-doc').innerHTML = invoiceHTML(entriesIn(invRange().start, invRange().end), invRange(), inv.no, inv.date); };
-$('#inv-date').onchange = (e) => { inv.date = e.target.value; renderInvoices(); };
-
-$('#btn-print').onclick = () => {
-  const range = invRange();
-  const list = entriesIn(range.start, range.end);
-  if (!list.length) { toast('No sessions in this period to invoice!', true); return; }
-  const missing = list.filter((e) => !e.desc).length;
-  if (missing && !confirm(`${missing} session(s) don't have a polished description yet, so your raw notes will print. Print anyway?`)) return;
-  $('#print-root').innerHTML = invoiceHTML(list, range, inv.no, inv.date);
-  const old = document.title;
-  document.title = `Invoice_${inv.no}_${periodLabel(range.start, range.end).replace(/[ ,–]+/g, '_')}`;
-  setTimeout(() => { window.print(); document.title = old; }, 50);
-};
-
-$('#btn-mark').onclick = () => {
-  const range = invRange();
-  const list = entriesIn(range.start, range.end);
+function saveOfficial() {
+  const { list, v } = draftInvoice();
   if (!list.length) { toast('No sessions in this period!', true); return; }
   const no = inv.no.trim();
   if (!no) { toast('Give it an invoice number', true); return; }
+  const missing = v.items.filter((i) => i.draft).length;
+  if (missing && !confirm(`${missing} session(s) still have raw notes instead of a polished description. Save the official invoice anyway?`)) return;
+  const existing = S.invoices.find((x) => x.no === no);
+  if (existing && !confirm(`${no} already exists. Replace it with this version?`)) return;
   const others = list.filter((e) => e.invoiceNo && e.invoiceNo !== no);
-  if (others.length && !confirm(`${others.length} session(s) are already on another invoice (${[...new Set(others.map((e) => e.invoiceNo))].join(', ')}). Move them to ${no}?`)) return;
+  if (others.length && !confirm(`${others.length} session(s) are already on ${[...new Set(others.map((e) => e.invoiceNo))].join(', ')}. Put them on ${no} too?`)) return;
+
+  const rec = { id: existing?.id || uid(), ...v, no, items: v.items.map(({ draft, ...i }) => i), ...itemsTotal(v.items), source: 'app', savedAt: new Date().toISOString() };
+  S.invoices = S.invoices.filter((x) => x.no !== no).concat(rec);
   list.forEach((e) => (e.invoiceNo = no));
-  const rec = { no, date: inv.date, start: range.start, end: range.end, minutes: list.reduce((a, e) => a + entryMin(e), 0), amount: list.reduce((a, e) => a + pay(entryMin(e)), 0), entryIds: list.map((e) => e.id) };
-  S.invoices = S.invoices.filter((v) => v.no !== no).concat(rec);
-  if (no === S.settings.invoicePrefix + pad(Number(S.settings.nextInvoiceNum) || 1, 3)) S.settings.nextInvoiceNum = (Number(S.settings.nextInvoiceNum) || 1) + 1;
+  bumpNextNumber(no);
   save();
-  inv.touchedNo = true;
-  confetti.burst(200, 1);
-  toast(`${no} marked as invoiced! Money incoming 💸`);
-  renderInvoices();
+  inv.touchedNo = false;
+  confetti.burst(220, 1);
+  toast(`${no} saved as official! Money incoming 💸`);
+  inv.view = 'past'; inv.openId = rec.id;
+  renderInvoices(); renderClock();
+}
+
+/* ---------- past invoices ---------- */
+function renderPast() {
+  const viewer = $('#inv-viewer'), listEl = $('#past-invoices'), imp = $('#import-card');
+  const open = S.invoices.find((x) => x.id === inv.openId);
+  viewer.classList.toggle('hidden', !open);
+  listEl.classList.toggle('hidden', !!open);
+  imp.classList.toggle('hidden', !!open);
+  if (open) {
+    viewer.innerHTML = `
+      <div class="row wrap gap">
+        <button class="btn ghost small" id="v-back">← All invoices</button>
+        <span class="grow"></span>
+        <button class="btn primary" id="v-print">🖨️ Print / Save as PDF</button>
+        <button class="btn danger small" id="v-del">🗑️ Delete</button>
+      </div>
+      <div class="card mt">
+        <div class="inv-stats"><b class="mono">${esc(open.no)}</b><div class="big">${money(open.amount)}</div><span class="sticker pink">${hm(open.minutes)} hrs</span>
+          ${open.source === 'import' ? `<span class="sticker yellow">📤 imported${open.fileName ? ' · ' + esc(open.fileName) : ''}</span>` : '<span class="sticker lime">✨ made here</span>'}</div>
+        <div class="row wrap gap mt">
+          <label class="grow">Invoice no. <input id="v-no" value="${esc(open.no)}" /></label>
+          <label class="grow">Invoice date <input type="date" id="v-date" value="${esc(open.date || '')}" /></label>
+        </div>
+        <p class="hint">This invoice is frozen. Changing sessions in your Time Log won't change it. To redo it, make a new one with the same number and it'll replace this one.</p>
+      </div>
+      <div class="paper-wrap"><div>${invoiceHTML(open)}</div></div>`;
+    $('#v-back').onclick = () => { inv.openId = null; renderPast(); };
+    $('#v-print').onclick = () => printInvoice(open);
+    $('#v-del').onclick = () => {
+      if (!confirm(`Delete official invoice ${open.no}? Your raw hours stay in the Time Log.`)) return;
+      S.invoices = S.invoices.filter((x) => x.id !== open.id);
+      S.entries.forEach((e) => { if (e.invoiceNo === open.no) e.invoiceNo = null; });
+      save(); inv.openId = null; renderInvoices(); renderClock(); toast('Invoice deleted 🗑️');
+    };
+    $('#v-no').onchange = (e) => {
+      const nn = e.target.value.trim();
+      if (!nn || nn === open.no) return;
+      if (S.invoices.some((x) => x.no === nn)) { toast(`${nn} already exists`, true); e.target.value = open.no; return; }
+      S.entries.forEach((x) => { if (x.invoiceNo === open.no) x.invoiceNo = nn; });
+      open.no = nn; bumpNextNumber(nn); save(); renderPast(); toast('Renamed ✏️');
+    };
+    $('#v-date').onchange = (e) => { open.date = e.target.value; save(); renderPast(); };
+    return;
+  }
+  const list = [...S.invoices].sort((a, b) => (b.start || '').localeCompare(a.start || '') || b.no.localeCompare(a.no, undefined, { numeric: true }));
+  const grand = itemsTotal(list.map((v) => ({ minutes: v.minutes, amount: v.amount })));
+  listEl.innerHTML = list.length
+    ? `<div class="hint" style="margin:6px 2px">${list.length} invoice${list.length === 1 ? '' : 's'} · ${hm(grand.minutes)} hrs · <b style="color:var(--lime)">${money(grand.amount)}</b> total</div>` +
+      list.map((v) => `<div class="past" data-id="${v.id}"><div><b>${esc(v.no)}</b> ${v.source === 'import' ? '<span class="tag yellow">📤</span>' : ''}<br><span class="hint">${v.start && v.end ? periodLabel(v.start, v.end) : ''} · ${hm(v.minutes)}</span></div>
+        <div class="row gap"><b style="color:var(--lime)">${money(v.amount)}</b><span class="btn ghost small">Open</span></div></div>`).join('')
+    : `<div class="empty">No official invoices yet. Make one in ✍️ New invoice, or import your old ones above! 📤</div>`;
+  $$('.past', listEl).forEach((el) => (el.onclick = () => { inv.openId = el.dataset.id; renderPast(); scrollTo({ top: 0, behavior: 'smooth' }); }));
+}
+
+/* ---------- builder events ---------- */
+$$('#inv-view button').forEach((b) => (b.onclick = () => { inv.view = b.dataset.v; inv.openId = null; renderInvoices(); }));
+$('#inv-month').onchange = (e) => { inv.month = e.target.value; renderBuilder(); };
+$$('#inv-mode button').forEach((b) => (b.onclick = () => {
+  if (b.dataset.mode === 'custom' && inv.mode !== 'custom') { const r = invRange(); inv.start = r.start; inv.end = r.end; }
+  inv.mode = b.dataset.mode; renderBuilder();
+}));
+$('#inv-start').onchange = (e) => { inv.start = e.target.value; renderBuilder(); };
+$('#inv-end').onchange = (e) => { inv.end = e.target.value; renderBuilder(); };
+$('#inv-no').oninput = (e) => { inv.no = e.target.value; inv.touchedNo = true; $('#invoice-doc').innerHTML = invoiceHTML(draftInvoice().v); };
+$('#inv-date').onchange = (e) => { inv.date = e.target.value; renderBuilder(); };
+$('#btn-save-official').onclick = saveOfficial;
+$('#btn-print-draft').onclick = () => {
+  const { list, v } = draftInvoice();
+  if (!list.length) { toast('No sessions in this period to print!', true); return; }
+  printInvoice(v);
 };
 
+/* =========================================================
+   IMPORT OLD INVOICES (PDF / spreadsheet / photo → Gemini)
+   ========================================================= */
+let XLSXLib = null;
+function loadSheetJS() {
+  if (XLSXLib) return Promise.resolve(XLSXLib);
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+    s.onload = () => { XLSXLib = window.XLSX; res(XLSXLib); };
+    s.onerror = () => rej(new Error("Couldn't load the spreadsheet reader. Are you online?"));
+    document.head.appendChild(s);
+  });
+}
+const toBase64 = (buf) => {
+  let bin = ''; const bytes = new Uint8Array(buf);
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
+
+async function fileToParts(f) {
+  const name = f.name.toLowerCase();
+  if (f.size > 18 * 1024 * 1024) throw new Error(`${f.name} is too big (over 18 MB)`);
+  if (/\.(xlsx|xlsm|xls|ods|numbers)$/.test(name)) {
+    const X = await loadSheetJS();
+    const wb = X.read(await f.arrayBuffer(), { type: 'array', cellDates: true });
+    const text = wb.SheetNames.map((n) => `--- Sheet: ${n} ---\n${X.utils.sheet_to_csv(wb.Sheets[n], { blankrows: false })}`).join('\n\n');
+    return [{ text: `FILE ${f.name} (spreadsheet, converted to CSV):\n${text}` }];
+  }
+  if (/\.(csv|tsv|txt|md)$/.test(name) || f.type.startsWith('text/')) {
+    return [{ text: `FILE ${f.name}:\n${await f.text()}` }];
+  }
+  let mime = f.type;
+  if (!mime) mime = name.endsWith('.pdf') ? 'application/pdf' : name.endsWith('.heic') ? 'image/heic' : '';
+  if (mime === 'application/pdf' || mime.startsWith('image/')) {
+    return [{ text: `FILE ${f.name}:` }, { inlineData: { mimeType: mime, data: toBase64(await f.arrayBuffer()) } }];
+  }
+  throw new Error(`Can't read ${f.name}. Use a PDF, spreadsheet (.xlsx/.csv), or photo.`);
+}
+
+const IMPORT_PROMPT = () => `You extract billing data from an Independent Facilitator's past invoices, time cards, or timesheets so it can be logged in a time-tracking app.
+
+Default hourly rate if the document doesn't say: ${rate()}. Today is ${isoDay(new Date())}.
+
+Return ONLY JSON in exactly this shape:
+{"invoices":[{"invoiceNo":string|null,"invoiceDate":"YYYY-MM-DD"|null,"periodStart":"YYYY-MM-DD"|null,"periodEnd":"YYYY-MM-DD"|null,"rate":number|null,"statedTotal":number|null,"items":[{"date":"YYYY-MM-DD","startTime":"HH:MM"|null,"endTime":"HH:MM"|null,"minutes":integer,"description":string,"amount":number|null}]}],"warnings":[string]}
+
+Rules:
+- One object per separate invoice/timesheet. A file usually holds exactly one.
+- Times use 24-hour HH:MM (1:00 PM → "13:00"). Use null if a time isn't shown.
+- "minutes" is the billed duration as an integer: "1:39" hours means 1 hour 39 minutes = 99; decimal "1.5" hours = 90. If only start/end times are given, compute it.
+- Copy each "Service provided" description word for word. Don't summarize, shorten, or rewrite it. Join text that wraps across lines with single spaces.
+- "amount" is the line's dollar amount as a number (no $ or commas), or null if not shown.
+- statedTotal is the invoice's printed total due, or null.
+- If the year is missing from dates, infer it from the service period or invoice date.
+- Never invent sessions. Skip total/subtotal rows and signature lines.
+- Add a short warning for anything unclear, unreadable, or inconsistent (e.g. line items don't add up to the stated total).`;
+
+function parseJSONLoose(text) {
+  const t = text.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+  try { return JSON.parse(t); } catch {}
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1));
+  throw new Error("Gemini's answer wasn't readable. Try again?");
+}
+
+function normalizeImported(raw, fileName) {
+  const r = Number(raw.rate) || rate();
+  const items = (raw.items || []).filter((i) => /^\d{4}-\d{2}-\d{2}$/.test(i.date || '')).map((i) => {
+    const okT = (t) => (/^\d{1,2}:\d{2}$/.test(t || '') ? t.padStart(5, '0') : '');
+    const startTime = okT(i.startTime), endTime = okT(i.endTime);
+    let minutes = Math.round(Number(i.minutes) || 0);
+    if (!minutes && startTime && endTime) {
+      const [a, b] = startTime.split(':').map(Number), [c, d] = endTime.split(':').map(Number);
+      minutes = (c * 60 + d - (a * 60 + b) + 1440) % 1440;
+    }
+    const amount = i.amount != null && !isNaN(Number(i.amount)) ? Math.round(Number(i.amount) * 100) / 100 : Math.round(minutes * r / 60 * 100) / 100;
+    return { day: i.date, startTime, endTime, minutes, desc: String(i.description || '').trim(), amount };
+  }).sort((a, b) => (a.day + a.startTime).localeCompare(b.day + b.startTime));
+  const days = items.map((i) => i.day);
+  return {
+    id: uid(), no: (raw.invoiceNo || '').trim(), date: raw.invoiceDate || '',
+    start: raw.periodStart || days[0] || '', end: raw.periodEnd || days[days.length - 1] || '',
+    rate: r, items, statedTotal: raw.statedTotal != null ? Number(raw.statedTotal) : null,
+    source: 'import', fileName, include: true,
+  };
+}
+
+function findDuplicate(item) {
+  return S.entries.find((e) => {
+    if (isoDay(e.start) !== item.day) return false;
+    if (item.startTime) return Math.abs(new Date(e.start) - itemStart(item)) < 10 * 60000;
+    return Math.abs(entryMin(e) - item.minutes) <= 1;
+  });
+}
+function itemStart(i) {
+  const d = parseDay(i.day);
+  const [h, m] = (i.startTime || '09:00').split(':').map(Number);
+  d.setHours(h, m, 0, 0);
+  return d;
+}
+
+async function importFiles(files) {
+  const status = $('#import-status');
+  const found = [], warnings = [];
+  for (let k = 0; k < files.length; k++) {
+    const f = files[k];
+    status.innerHTML = `<div class="sticker cyan mt">🧠 Gemini is reading ${esc(f.name)}… (${k + 1}/${files.length})</div>`;
+    try {
+      const parts = await fileToParts(f);
+      const j = await callGemini({
+        systemInstruction: { parts: [{ text: IMPORT_PROMPT() }] },
+        contents: [{ role: 'user', parts: [...parts, { text: 'Extract every invoice/timesheet in this file as JSON.' }] }],
+        generationConfig: { responseMimeType: 'application/json' },
+      });
+      const data = parseJSONLoose(textOf(j));
+      (data.invoices || []).forEach((x) => { const n = normalizeImported(x, f.name); if (n.items.length) found.push(n); });
+      (data.warnings || []).forEach((w) => warnings.push(`${f.name}: ${w}`));
+      if (!(data.invoices || []).some((x) => (x.items || []).length)) warnings.push(`${f.name}: no billable sessions found.`);
+    } catch (err) {
+      warnings.push(`${f.name}: ${err.message}`);
+    }
+  }
+  status.innerHTML = '';
+  if (!found.length) { toast('Nothing to import 😕 ' + (warnings[0] || ''), true, 6000); return; }
+  openImportReview(found, warnings);
+}
+
+function openImportReview(found, warnings) {
+  const draw = () => found.map((v, idx) => {
+    const tot = itemsTotal(v.items);
+    const totalOk = v.statedTotal == null || Math.abs(v.statedTotal - tot.amount) < 0.01;
+    const clash = v.no && S.invoices.some((x) => x.no === v.no);
+    return `<div class="card review ${v.include ? '' : 'off'}" data-idx="${idx}">
+      <label class="inline check"><input type="checkbox" class="r-inc" ${v.include ? 'checked' : ''}/> <b>Import this one</b> <span class="hint">from ${esc(v.fileName)}</span></label>
+      <div class="row wrap gap">
+        <label class="grow">Invoice no. <input class="r-no" value="${esc(v.no)}" placeholder="e.g. IF-2026-008" /></label>
+        <label class="grow">Invoice date <input type="date" class="r-date" value="${esc(v.date)}" /></label>
+      </div>
+      <div class="row wrap gap">
+        <label class="grow">Period from <input type="date" class="r-start" value="${esc(v.start)}" /></label>
+        <label class="grow">to <input type="date" class="r-end" value="${esc(v.end)}" /></label>
+      </div>
+      ${clash ? `<div class="mt"><span class="tag warn">${esc(v.no)} already exists. Importing replaces it.</span></div>` : ''}
+      <div class="inv-stats mt"><div class="big" style="font-size:26px">${money(tot.amount)}</div><span class="sticker pink">${hm(tot.minutes)} hrs</span><span class="sticker cyan">${v.items.length} session${v.items.length === 1 ? '' : 's'}</span>
+        ${v.statedTotal != null ? `<span class="tag ${totalOk ? 'ok' : 'warn'}">${totalOk ? '✅ matches' : '⚠️ invoice says'} ${money(v.statedTotal)}</span>` : ''}</div>
+      <div class="r-items">${v.items.map((i, ii) => {
+        const dup = findDuplicate(i);
+        return `<div class="r-item"><div class="mono">${fmtDate(parseDay(i.day)).slice(0, 5)}<br><small>${i.startTime ? t12(i.startTime) : 'no time'}</small></div>
+          <div class="grow">${esc(i.desc || '(no description)')}${dup ? ' <span class="tag inv">already in Time Log</span>' : ''}</div>
+          <div class="mono right">${money(i.amount)}<br><small>${hm(i.minutes)}</small></div>
+          <button class="icon-btn r-x" data-ii="${ii}" title="Remove">✖️</button></div>`;
+      }).join('')}</div>
+    </div>`;
+  }).join('');
+
+  const m = openModal(`
+    <h2 class="celebrate-title" style="font-size:34px!important">Found ${found.length} invoice${found.length === 1 ? '' : 's'}! 🕵️‍♀️</h2>
+    <p class="hint center">Double-check the numbers, then import. Hours go into your Time Log and the invoices go into Past Invoices.</p>
+    ${warnings.length ? `<div class="card warn-card"><b>Heads up:</b><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
+    <div id="r-list">${draw()}</div>
+    <label class="inline check mt"><input type="checkbox" id="r-log" checked /> Also add these hours to my Time Log</label>
+    <div class="modal-actions"><button class="btn ghost" id="r-cancel">Cancel</button><button class="btn lime" id="r-go">📥 Import</button></div>`);
+  m.classList.add('wide');
+
+  const bind = () => {
+    $$('.review', m).forEach((card) => {
+      const v = found[Number(card.dataset.idx)];
+      $('.r-inc', card).onchange = (e) => { v.include = e.target.checked; card.classList.toggle('off', !v.include); };
+      $('.r-no', card).onchange = (e) => { v.no = e.target.value.trim(); redraw(); };
+      $('.r-date', card).onchange = (e) => { v.date = e.target.value; };
+      $('.r-start', card).onchange = (e) => { v.start = e.target.value; };
+      $('.r-end', card).onchange = (e) => { v.end = e.target.value; };
+      $$('.r-x', card).forEach((b) => (b.onclick = () => { v.items.splice(Number(b.dataset.ii), 1); redraw(); }));
+    });
+  };
+  const redraw = () => { $('#r-list', m).innerHTML = draw(); bind(); };
+  bind();
+  $('#r-cancel', m).onclick = closeModal;
+  $('#r-go', m).onclick = () => {
+    const chosen = found.filter((v) => v.include && v.items.length);
+    if (!chosen.length) { toast('Nothing selected', true); return; }
+    const missingNo = chosen.filter((v) => !v.no);
+    if (missingNo.length) { toast('Every invoice needs an invoice number', true); return; }
+    const nos = chosen.map((v) => v.no);
+    if (new Set(nos).size !== nos.length) { toast('Two invoices have the same number', true); return; }
+    const addToLog = $('#r-log', m).checked;
+    let added = 0, linked = 0;
+    chosen.forEach((v) => {
+      const old = S.invoices.find((x) => x.no === v.no);
+      const rec = { id: old?.id || uid(), no: v.no, date: v.date, start: v.start, end: v.end, rate: v.rate, items: v.items, ...itemsTotal(v.items), statedTotal: v.statedTotal, source: 'import', fileName: v.fileName, savedAt: new Date().toISOString() };
+      S.invoices = S.invoices.filter((x) => x.no !== v.no).concat(rec);
+      bumpNextNumber(v.no);
+      if (!addToLog) return;
+      v.items.forEach((i) => {
+        const dup = findDuplicate(i);
+        if (dup) { dup.invoiceNo = v.no; if (!dup.desc) dup.desc = i.desc; linked++; return; }
+        const start = itemStart(i);
+        const end = new Date(start.getTime() + i.minutes * 60000);
+        S.entries.push({ id: uid(), start: start.toISOString(), end: end.toISOString(), raw: '', desc: i.desc, invoiceNo: v.no, source: 'import', approxTime: !i.startTime });
+        added++;
+      });
+    });
+    save(); closeModal();
+    confetti.burst(240, 1.05);
+    toast(`📥 Imported ${chosen.length} invoice${chosen.length === 1 ? '' : 's'}${addToLog ? ` · ${added} session${added === 1 ? '' : 's'} added${linked ? `, ${linked} matched` : ''}` : ''}!`, false, 4500);
+    inv.view = 'past'; inv.openId = null;
+    renderInvoices(); renderClock();
+  };
+}
+
+$('#file-invoices').onchange = async (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (!files.length) return;
+  if (!S.settings.apiKey.trim()) { toast('Add your Gemini API key in ⚙️ Settings first!', true); return; }
+  await importFiles(files);
+};
 /* =========================================================
    NOTES TAB
    ========================================================= */
@@ -880,7 +1190,7 @@ $('#file-import').onchange = async (e) => {
     if (!Array.isArray(d.entries)) throw new Error('Not a Clock It backup');
     if (!confirm(`Restore ${d.entries.length} sessions and ${(d.notes || []).length} notes? This replaces what's here now.`)) return;
     const key = S.settings.apiKey;
-    S = { settings: { ...DEFAULT_SETTINGS, ...d.settings, apiKey: d.settings?.apiKey || key }, entries: d.entries, notes: d.notes || [], invoices: d.invoices || [], running: d.running || null };
+    S = migrate({ settings: { ...DEFAULT_SETTINGS, ...d.settings, apiKey: d.settings?.apiKey || key }, entries: d.entries, notes: d.notes || [], invoices: d.invoices || [], running: d.running || null });
     save(); renderAll(); renderSettings(); toast('Restored! 🎉');
   } catch (err) { toast('Restore failed: ' + err.message, true); }
   e.target.value = '';

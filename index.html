@@ -38,50 +38,68 @@
       <div class="card clock-card" id="clock-card"></div>
 
       <div class="section-head">
-        <h2>Recent sessions</h2>
+        <h2>⏱️ Time Log <small class="hint">raw hours</small></h2>
         <button class="btn ghost small" id="btn-add-manual">+ Add time manually</button>
       </div>
       <div id="recent-list"></div>
+      <button class="btn ghost small hidden" id="btn-more" style="width:100%">Show all sessions</button>
     </section>
 
     <!-- ============ INVOICES TAB ============ -->
     <section class="tab" id="tab-invoices">
-      <h1 class="page-title">Invoices 🧾</h1>
+      <h1 class="page-title">Official Invoices 🧾</h1>
+      <div class="seg wide-seg" id="inv-view">
+        <button data-v="new" class="on">✍️ New invoice</button>
+        <button data-v="past">📚 Past invoices <b id="past-count"></b></button>
+      </div>
 
-      <div class="card">
-        <div class="field-label">Pay period</div>
-        <div class="row wrap gap">
-          <input type="month" id="inv-month" />
-          <div class="seg" id="inv-mode">
-            <button data-mode="first">1st–15th</button>
-            <button data-mode="second">16th–end</button>
-            <button data-mode="custom">Custom</button>
+      <!-- build a new official invoice from raw hours -->
+      <div id="inv-new">
+        <div class="card">
+          <div class="field-label">1. Pick the pay period</div>
+          <div class="row wrap gap">
+            <input type="month" id="inv-month" />
+            <div class="seg" id="inv-mode">
+              <button data-mode="first">1st–15th</button>
+              <button data-mode="second">16th–end</button>
+              <button data-mode="custom">Custom</button>
+            </div>
+          </div>
+          <div class="row wrap gap hidden" id="inv-custom">
+            <label>From <input type="date" id="inv-start" /></label>
+            <label>To <input type="date" id="inv-end" /></label>
           </div>
         </div>
-        <div class="row wrap gap hidden" id="inv-custom">
-          <label>From <input type="date" id="inv-start" /></label>
-          <label>To <input type="date" id="inv-end" /></label>
+
+        <div class="card" id="inv-summary"></div>
+
+        <div class="card">
+          <div class="field-label">2. Make it official</div>
+          <div class="row wrap gap">
+            <label class="grow">Invoice no. <input type="text" id="inv-no" /></label>
+            <label class="grow">Invoice date <input type="date" id="inv-date" /></label>
+          </div>
+          <div class="row wrap gap mt">
+            <button class="btn lime grow" id="btn-save-official">✅ Save as official invoice</button>
+            <button class="btn ghost" id="btn-print-draft">🖨️ Print draft</button>
+          </div>
+          <p class="hint">Saving freezes a copy under 📚 Past invoices so you can print it anytime. Choose “Save as PDF” in the print screen, then upload it to DocuSign.</p>
         </div>
+
+        <div class="paper-wrap"><div id="invoice-doc"></div></div>
       </div>
 
-      <div class="card" id="inv-summary"></div>
-
-      <div class="card">
-        <div class="row wrap gap">
-          <label class="grow">Invoice no. <input type="text" id="inv-no" /></label>
-          <label class="grow">Invoice date <input type="date" id="inv-date" /></label>
+      <!-- saved / imported official invoices -->
+      <div id="inv-past" class="hidden">
+        <div class="card import-card" id="import-card">
+          <h3>📤 Import old invoices</h3>
+          <p class="hint" style="margin-top:0">Upload PDFs, spreadsheets (.xlsx / .csv), or photos of past invoices or time cards. Gemini reads them, adds the hours to your Time Log, and files each invoice here. You review everything before it saves.</p>
+          <label class="btn magic mt">📤 Choose files <input type="file" id="file-invoices" multiple accept=".pdf,.xlsx,.xlsm,.xls,.ods,.csv,.tsv,.txt,image/*,application/pdf" hidden /></label>
+          <div id="import-status"></div>
         </div>
-        <div class="row wrap gap mt">
-          <button class="btn primary" id="btn-print">🖨️ Print / Save as PDF</button>
-          <button class="btn lime" id="btn-mark">✅ Mark as invoiced</button>
-        </div>
-        <p class="hint">Tip: in the print screen, choose “Save as PDF,” then upload it to DocuSign for signatures.</p>
+        <div id="inv-viewer" class="hidden"></div>
+        <div id="past-invoices"></div>
       </div>
-
-      <div class="paper-wrap"><div id="invoice-doc"></div></div>
-
-      <div class="section-head"><h2>Past invoices</h2></div>
-      <div id="past-invoices"></div>
     </section>
 
     <!-- ============ NOTES TAB ============ -->
@@ -166,7 +184,7 @@
           <label class="btn ghost">⬆️ Restore backup <input type="file" id="file-import" accept="application/json" hidden /></label>
         </div>
       </div>
-      <p class="hint center">Clock It v1.0 · made with chaos 💜</p>
+      <p class="hint center">Clock It v1.1 · made with chaos 💜</p>
     </section>
   </main>
 
