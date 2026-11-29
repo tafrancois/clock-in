@@ -166,7 +166,7 @@ function toast(msg, err = false, ms = 2800) {
 
 const confetti = (() => {
   const cv = $('#confetti'), ctx = cv.getContext('2d');
-  const COLORS = ['#ff3d9a', '#c6ff3d', '#ffd23d', '#3dd6ff', '#ff8a3d', '#b57bff', '#ffffff'];
+  const COLORS = ['#1c4f8f', '#2d6cc0', '#5b9be6', '#a9c8f0', '#0b2545', '#e8c766', '#ffffff'];
   let parts = [], raf = null;
   function resize() { cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio; }
   addEventListener('resize', resize); resize();
@@ -255,10 +255,10 @@ function renderClockCard() {
   if (S.running) {
     card.classList.add('running');
     card.innerHTML = `
-      <div class="sticker lime">ON THE CLOCK</div>
+      <div class="sticker pink">On the Clock</div>
       <div class="timer" id="timer">00:00:00</div>
       <div class="since">Started at ${fmtTime(S.running.start)} · <span id="run-money">${money(pay(runningMin()))}</span> so far</div>
-      <button class="big-btn stop" id="btn-stop">CLOCK OUT 🛑</button>
+      <button class="big-btn stop" id="btn-stop">Clock Out</button>
       <label style="text-align:left;margin-top:18px">What are you working on? (scribble anything; you can fix it later)
         <textarea id="run-notes" rows="3" placeholder="call w rose abt 331 budget thing, fixed spending plan, emailed mom…">${esc(S.running.raw)}</textarea>
       </label>`;
@@ -268,7 +268,7 @@ function renderClockCard() {
   } else {
     card.classList.remove('running');
     card.innerHTML = `
-      <button class="big-btn" id="btn-start">CLOCK IN ⏱️</button>
+      <button class="big-btn" id="btn-start">Clock In</button>
       <p class="hint">Rate: ${money(rate())}/hr · prorated to the minute</p>`;
     $('#btn-start').onclick = clockIn;
   }
@@ -281,7 +281,7 @@ function updateTimer() {
   if (t) t.textContent = `${pad(Math.floor(secs / 3600))}:${pad(Math.floor(secs / 60) % 60)}:${pad(secs % 60)}`;
   const rm = $('#run-money');
   if (rm) rm.textContent = money(pay(runningMin()));
-  document.title = `⏱️ ${hm(runningMin())} · Clock It`;
+  document.title = `${hm(runningMin())} · Clock It`;
   checkMilestones();
 }
 
@@ -333,7 +333,7 @@ function clockOut() {
   S.entries.push(entry);
   S.running = null;
   save();
-  document.title = 'Clock It 💸';
+  document.title = 'Clock It';
   $('#motivation').className = 'motivation hidden';
   renderClock();
   // CONFETTI!!!
@@ -349,9 +349,9 @@ function entryRow(e, opts = {}) {
   const d = new Date(e.start);
   const today = sameDay(d, new Date());
   const tags = [];
-  if (!e.desc && !e.invoiceNo) tags.push(`<span class="tag warn">needs ✨ polish</span>`);
-  if (e.invoiceNo) tags.push(`<span class="tag inv">🧾 ${esc(e.invoiceNo)}</span>`);
-  if (e.source === 'import') tags.push(`<span class="tag yellow">📤 imported</span>`);
+  if (!e.desc && !e.invoiceNo) tags.push(`<span class="tag warn">needs polish</span>`);
+  if (e.invoiceNo) tags.push(`<span class="tag inv">${esc(e.invoiceNo)}</span>`);
+  if (e.source === 'import') tags.push(`<span class="tag yellow">imported</span>`);
   if (e.approxTime) tags.push(`<span class="tag warn">time estimated</span>`);
   const text = e.desc ? esc(e.desc) : e.raw ? `<span class="raw">“${esc(e.raw)}”</span>` : `<span class="raw">No notes yet. Tap to add.</span>`;
   return `<div class="entry" data-id="${e.id}">
@@ -371,7 +371,7 @@ function renderRecent() {
   more.textContent = showAllLog ? 'Show fewer' : `Show all ${all.length} sessions`;
   more.onclick = () => { showAllLog = !showAllLog; renderRecent(); };
   const root = $('#recent-list');
-  root.innerHTML = list.length ? list.map((e) => entryRow(e)).join('') : `<div class="empty">No sessions yet. Smash that CLOCK IN button! 👆</div>`;
+  root.innerHTML = list.length ? list.map((e) => entryRow(e)).join('') : `<div class="empty">No sessions yet. Press Clock In to start.</div>`;
   bindEntryRows(root);
 }
 
@@ -380,7 +380,7 @@ function renderReminders() {
   const due = S.notes.filter((n) => n.remind && n.remind <= today && !n.done);
   const strip = $('#reminder-strip');
   if (!due.length) { strip.innerHTML = ''; return; }
-  strip.innerHTML = `<div class="reminder-strip"><b>⏰ Reminders</b><ul>${due
+  strip.innerHTML = `<div class="reminder-strip"><b>Reminders</b><ul>${due
     .map((n) => `<li data-id="${n.id}">${esc(n.text.split('\n')[0].slice(0, 90))}${n.remind < today ? ' <span class="tag warn">overdue</span>' : ''}</li>`)
     .join('')}</ul></div>`;
   $$('li', strip).forEach((li) => (li.onclick = () => showTab('notes')));
@@ -410,7 +410,7 @@ function openEntryModal(id, opts = {}) {
   if (!e.start) return;
   const min = entryMin(e);
   const head = opts.celebrate
-    ? `<h2 class="celebrate-title">CLOCKED OUT!!! 🎉</h2>
+    ? `<h2 class="celebrate-title">Clocked Out!</h2>
        <div class="celebrate-stats">${hm(min)} worked = <span style="color:var(--lime)">${money(pay(min))}</span></div>
        <div class="celebrate-msg">${esc(opts.msg || '')}</div>`
     : `<h2>${isNew ? 'Add time manually' : 'Edit session'}</h2>`;
@@ -423,18 +423,18 @@ function openEntryModal(id, opts = {}) {
       <label class="grow">End <input type="time" id="m-end" value="${hhmm(e.end)}" /></label>
     </div>
     <div class="hint" id="m-calc"></div>
-    <label>What did you do? Word vomit totally welcome 🤮➡️💅
+    <label>What did you do? (rough notes are fine)
       <textarea id="m-raw" rows="4" placeholder="ok so i called rose about the 331 thing and fixed the spending plan and emailed mom the schedules…">${esc(e.raw)}</textarea>
     </label>
-    <button class="btn magic mt" id="m-polish">✨ Make it invoice-pretty</button>
+    <button class="btn magic mt" id="m-polish">Polish with Gemini</button>
     <label>Invoice description (what shows on the invoice; edit freely)
       <textarea id="m-desc" rows="5" placeholder="Your professional description shows up here.">${esc(e.desc)}</textarea>
     </label>
     ${e.invoiceNo ? `<p class="hint">Already on invoice <b>${esc(e.invoiceNo)}</b>.</p>` : ''}
     <div class="modal-actions">
-      ${!isNew && !opts.celebrate ? `<button class="btn danger" id="m-del">🗑️ Delete</button>` : ''}
+      ${!isNew && !opts.celebrate ? `<button class="btn danger" id="m-del">Delete</button>` : ''}
       <button class="btn ghost" id="m-cancel">${opts.celebrate ? 'Later' : 'Cancel'}</button>
-      <button class="btn lime" id="m-save">💾 Save</button>
+      <button class="btn lime" id="m-save">Save</button>
     </div>`);
 
   const read = () => {
@@ -460,7 +460,7 @@ function openEntryModal(id, opts = {}) {
     const raw = $('#m-raw', m).value.trim();
     if (!raw) { toast('Type (or dictate) what you did first! 🎤', true); return; }
     const btn = ev.currentTarget;
-    btn.disabled = true; btn.textContent = '🧠 Gemini is cooking…';
+    btn.disabled = true; btn.textContent = 'Gemini is writing…';
     try {
       const out = await polishText(raw, r ? r.start : new Date(e.start), r ? minutesBetween(r.start, r.end) : min);
       $('#m-desc', m).value = out;
@@ -468,7 +468,7 @@ function openEntryModal(id, opts = {}) {
     } catch (err) {
       toast(err.message, true, 5000);
     } finally {
-      btn.disabled = false; btn.textContent = '✨ Make it invoice-pretty';
+      btn.disabled = false; btn.textContent = 'Polish with Gemini';
     }
   };
 
@@ -566,7 +566,7 @@ function bestFlash(models) {
 
 /* One Gemini call with automatic model fallback (retired/misspelled model → best Flash on the key). */
 async function callGemini(body) {
-  if (!S.settings.apiKey.trim()) throw new Error('Add your Gemini API key in ⚙️ Settings first!');
+  if (!S.settings.apiKey.trim()) throw new Error('Add your Gemini API key in Settings first.');
   const run = (model) => geminiFetch(`models/${model.replace(/^models\//, '')}:generateContent`, { method: 'POST', body: JSON.stringify(body) });
   const model = (S.settings.model || 'gemini-flash-latest').trim();
   try {
@@ -581,7 +581,7 @@ async function callGemini(body) {
       return j;
     }
     if (err.status === 429) throw new Error('Gemini says slow down (rate limit). Wait a sec and try again.');
-    if (err.status === 400 && /api key/i.test(err.message)) throw new Error("That API key isn't working. Check it in ⚙️ Settings.");
+    if (err.status === 400 && /api key/i.test(err.message)) throw new Error("That API key isn't working. Check it in Settings.");
     throw err;
   }
 }
@@ -716,10 +716,10 @@ function renderBuilder() {
       <span class="sticker pink">${hm(tot.minutes)} hrs</span>
       <span class="sticker cyan">${list.length} session${list.length === 1 ? '' : 's'}</span>
     </div>
-    <div class="hint">Raw hours from your Time Log for ${periodLabel(v.start, v.end)}${S.running ? ' · ⏱️ the session running now isn\'t included until you clock out' : ''}</div>
+    <div class="hint">Raw hours from your Time Log for ${periodLabel(v.start, v.end)}${S.running ? ' · the session running now isn\'t included until you clock out' : ''}</div>
     ${already.length ? `<div class="mt"><span class="tag inv">Already on ${already.map(esc).join(', ')}</span> <span class="hint">Saving again with the same number replaces it.</span></div>` : ''}
     ${missing ? `<div class="row wrap gap mt"><span class="tag warn">${missing} need${missing === 1 ? 's' : ''} a polished description</span>
-      <button class="btn magic small" id="btn-polish-all">✨ Polish all ${missing}</button></div>` : list.length ? `<div class="mt"><span class="tag ok">All descriptions polished 💅</span></div>` : ''}
+      <button class="btn magic small" id="btn-polish-all">Polish All ${missing} with Gemini</button></div>` : list.length ? `<div class="mt"><span class="tag ok">All descriptions polished</span></div>` : ''}
     <div>${list.map((e) => entryRow(e)).join('')}</div>`;
   bindEntryRows($('#inv-summary'));
   const pa = $('#btn-polish-all');
@@ -734,7 +734,7 @@ async function polishAll(list, btn) {
   btn.disabled = true;
   let done = 0;
   for (const e of todo) {
-    btn.textContent = `🧠 Cooking ${done + 1}/${todo.length}…`;
+    btn.textContent = `Polishing ${done + 1} of ${todo.length}…`;
     try {
       const out = await polishText(e.raw, new Date(e.start), entryMin(e));
       const x = S.entries.find((q) => q.id === e.id);
@@ -780,14 +780,14 @@ function renderPast() {
   if (open) {
     viewer.innerHTML = `
       <div class="row wrap gap">
-        <button class="btn ghost small" id="v-back">← All invoices</button>
+        <button class="btn ghost small" id="v-back">← All Invoices</button>
         <span class="grow"></span>
-        <button class="btn primary" id="v-print">🖨️ Print / Save as PDF</button>
-        <button class="btn danger small" id="v-del">🗑️ Delete</button>
+        <button class="btn primary" id="v-print">Print / Save as PDF</button>
+        <button class="btn danger small" id="v-del">Delete</button>
       </div>
       <div class="card mt">
         <div class="inv-stats"><b class="mono">${esc(open.no)}</b><div class="big">${money(open.amount)}</div><span class="sticker pink">${hm(open.minutes)} hrs</span>
-          ${open.source === 'import' ? `<span class="sticker yellow">📤 imported${open.fileName ? ' · ' + esc(open.fileName) : ''}</span>` : '<span class="sticker lime">✨ made here</span>'}</div>
+          ${open.source === 'import' ? `<span class="sticker yellow">Imported${open.fileName ? ' · ' + esc(open.fileName) : ''}</span>` : '<span class="sticker lime">Created here</span>'}</div>
         <div class="row wrap gap mt">
           <label class="grow">Invoice no. <input id="v-no" value="${esc(open.no)}" /></label>
           <label class="grow">Invoice date <input type="date" id="v-date" value="${esc(open.date || '')}" /></label>
@@ -817,9 +817,9 @@ function renderPast() {
   const grand = itemsTotal(list.map((v) => ({ minutes: v.minutes, amount: v.amount })));
   listEl.innerHTML = list.length
     ? `<div class="hint" style="margin:6px 2px">${list.length} invoice${list.length === 1 ? '' : 's'} · ${hm(grand.minutes)} hrs · <b style="color:var(--lime)">${money(grand.amount)}</b> total</div>` +
-      list.map((v) => `<div class="past" data-id="${v.id}"><div><b>${esc(v.no)}</b> ${v.source === 'import' ? '<span class="tag yellow">📤</span>' : ''}<br><span class="hint">${v.start && v.end ? periodLabel(v.start, v.end) : ''} · ${hm(v.minutes)}</span></div>
+      list.map((v) => `<div class="past" data-id="${v.id}"><div><b>${esc(v.no)}</b> ${v.source === 'import' ? '<span class="tag yellow">imported</span>' : ''}<br><span class="hint">${v.start && v.end ? periodLabel(v.start, v.end) : ''} · ${hm(v.minutes)}</span></div>
         <div class="row gap"><b style="color:var(--lime)">${money(v.amount)}</b><span class="btn ghost small">Open</span></div></div>`).join('')
-    : `<div class="empty">No official invoices yet. Make one in ✍️ New invoice, or import your old ones above! 📤</div>`;
+    : `<div class="empty">No official invoices yet. Create one under New Invoice, or import past invoices above.</div>`;
   $$('.past', listEl).forEach((el) => (el.onclick = () => { inv.openId = el.dataset.id; renderPast(); scrollTo({ top: 0, behavior: 'smooth' }); }));
 }
 
@@ -948,7 +948,7 @@ async function importFiles(files) {
   const found = [], warnings = [];
   for (let k = 0; k < files.length; k++) {
     const f = files[k];
-    status.innerHTML = `<div class="sticker cyan mt">🧠 Gemini is reading ${esc(f.name)}… (${k + 1}/${files.length})</div>`;
+    status.innerHTML = `<div class="sticker cyan mt">Gemini is reading ${esc(f.name)}… (${k + 1} of ${files.length})</div>`;
     try {
       const parts = await fileToParts(f);
       const j = await callGemini({
@@ -986,24 +986,24 @@ function openImportReview(found, warnings) {
       </div>
       ${clash ? `<div class="mt"><span class="tag warn">${esc(v.no)} already exists. Importing replaces it.</span></div>` : ''}
       <div class="inv-stats mt"><div class="big" style="font-size:26px">${money(tot.amount)}</div><span class="sticker pink">${hm(tot.minutes)} hrs</span><span class="sticker cyan">${v.items.length} session${v.items.length === 1 ? '' : 's'}</span>
-        ${v.statedTotal != null ? `<span class="tag ${totalOk ? 'ok' : 'warn'}">${totalOk ? '✅ matches' : '⚠️ invoice says'} ${money(v.statedTotal)}</span>` : ''}</div>
+        ${v.statedTotal != null ? `<span class="tag ${totalOk ? 'ok' : 'warn'}">${totalOk ? 'matches' : 'invoice says'} ${money(v.statedTotal)}</span>` : ''}</div>
       <div class="r-items">${v.items.map((i, ii) => {
         const dup = findDuplicate(i);
         return `<div class="r-item"><div class="mono">${fmtDate(parseDay(i.day)).slice(0, 5)}<br><small>${i.startTime ? t12(i.startTime) : 'no time'}</small></div>
           <div class="grow">${esc(i.desc || '(no description)')}${dup ? ' <span class="tag inv">already in Time Log</span>' : ''}</div>
           <div class="mono right">${money(i.amount)}<br><small>${hm(i.minutes)}</small></div>
-          <button class="icon-btn r-x" data-ii="${ii}" title="Remove">✖️</button></div>`;
+          <button class="icon-btn r-x" data-ii="${ii}" title="Remove">Remove</button></div>`;
       }).join('')}</div>
     </div>`;
   }).join('');
 
   const m = openModal(`
-    <h2 class="celebrate-title" style="font-size:34px!important">Found ${found.length} invoice${found.length === 1 ? '' : 's'}! 🕵️‍♀️</h2>
+    <h2 class="celebrate-title" style="font-size:34px!important">Found ${found.length} Invoice${found.length === 1 ? '' : 's'}</h2>
     <p class="hint center">Double-check the numbers, then import. Hours go into your Time Log and the invoices go into Past Invoices.</p>
     ${warnings.length ? `<div class="card warn-card"><b>Heads up:</b><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
     <div id="r-list">${draw()}</div>
     <label class="inline check mt"><input type="checkbox" id="r-log" checked /> Also add these hours to my Time Log</label>
-    <div class="modal-actions"><button class="btn ghost" id="r-cancel">Cancel</button><button class="btn lime" id="r-go">📥 Import</button></div>`);
+    <div class="modal-actions"><button class="btn ghost" id="r-cancel">Cancel</button><button class="btn lime" id="r-go">Import</button></div>`);
   m.classList.add('wide');
 
   const bind = () => {
@@ -1056,7 +1056,7 @@ $('#file-invoices').onchange = async (e) => {
   const files = [...e.target.files];
   e.target.value = '';
   if (!files.length) return;
-  if (!S.settings.apiKey.trim()) { toast('Add your Gemini API key in ⚙️ Settings first!', true); return; }
+  if (!S.settings.apiKey.trim()) { toast('Add your Gemini API key in Settings first.', true); return; }
   await importFiles(files);
 };
 /* =========================================================
@@ -1081,15 +1081,15 @@ function renderNotes() {
         return `<div class="note ${n.pinned ? 'pinned' : ''} ${due ? 'due' : ''} ${n.done ? 'done' : ''}" data-id="${n.id}">
           <div class="note-text">${esc(n.text)}</div>
           <div class="note-meta">
-            ${n.remind ? `<span class="tag ${due ? 'warn' : 'inv'}">⏰ ${n.remind < today && !n.done ? 'overdue · ' : n.remind === today ? 'today · ' : ''}${fmtDate(parseDay(n.remind))}</span>` : ''}
+            ${n.remind ? `<span class="tag ${due ? 'warn' : 'inv'}">${n.remind < today && !n.done ? 'overdue · ' : n.remind === today ? 'today · ' : ''}${fmtDate(parseDay(n.remind))}</span>` : ''}
             <span>${fmtDate(n.created)}</span><span class="spacer"></span><span class="note-btns">
-            <button class="icon-btn" data-act="done" title="Done">${n.done ? '↩️' : '✅'}</button>
-            <button class="icon-btn" data-act="pin" title="Pin">${n.pinned ? '📍' : '📌'}</button>
-            <button class="icon-btn" data-act="edit" title="Edit">✏️</button>
-            <button class="icon-btn" data-act="del" title="Delete">🗑️</button></span>
+            <button class="icon-btn" data-act="done" title="Done">${n.done ? 'Undo' : 'Done'}</button>
+            <button class="icon-btn" data-act="pin" title="Pin">${n.pinned ? 'Unpin' : 'Pin'}</button>
+            <button class="icon-btn" data-act="edit" title="Edit">Edit</button>
+            <button class="icon-btn" data-act="del" title="Delete">Delete</button></span>
           </div></div>`;
       }).join('')
-    : `<div class="empty">${noteFilter === 'done' ? 'Nothing checked off yet.' : 'No notes yet. Your brain deserves a backup 🧠'}</div>`;
+    : `<div class="empty">${noteFilter === 'done' ? 'Nothing checked off yet.' : 'No notes yet.'}</div>`;
 
   $$('.note', root).forEach((el) => {
     const n = S.notes.find((x) => x.id === el.dataset.id);
@@ -1110,10 +1110,10 @@ function editNote(n) {
   const m = openModal(`<h2>Edit note</h2>
     <textarea id="n-text" rows="7">${esc(n.text)}</textarea>
     <div class="row wrap gap mt">
-      <label class="inline">⏰ Remind me <input type="date" id="n-remind" value="${n.remind || ''}" /></label>
-      <label class="inline check"><input type="checkbox" id="n-pin" ${n.pinned ? 'checked' : ''} /> 📌 Pin</label>
+      <label class="inline">Remind me <input type="date" id="n-remind" value="${n.remind || ''}" /></label>
+      <label class="inline check"><input type="checkbox" id="n-pin" ${n.pinned ? 'checked' : ''} /> Pin</label>
     </div>
-    <div class="modal-actions"><button class="btn ghost" id="n-cancel">Cancel</button><button class="btn lime" id="n-save">💾 Save</button></div>`);
+    <div class="modal-actions"><button class="btn ghost" id="n-cancel">Cancel</button><button class="btn lime" id="n-save">Save</button></div>`);
   $('#n-cancel', m).onclick = closeModal;
   $('#n-save', m).onclick = () => {
     const t = $('#n-text', m).value.trim();
@@ -1167,9 +1167,9 @@ $('#btn-test-key').onclick = async (ev) => {
   try {
     const models = await listModels();
     $('#model-list').innerHTML = ['gemini-flash-latest', ...models].map((m) => `<option value="${esc(m)}">`).join('');
-    st.textContent = `✅ Key works! ${models.length} models available. Suggested: ${bestFlash(models)}`;
+    st.textContent = `Key works. ${models.length} models available. Suggested: ${bestFlash(models)}`;
     confetti.burst(50, 0.6);
-  } catch (err) { st.textContent = '❌ ' + err.message; }
+  } catch (err) { st.textContent = 'Error: ' + err.message; }
   finally { ev.currentTarget.disabled = false; }
 };
 

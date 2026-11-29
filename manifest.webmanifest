@@ -1,12 +1,12 @@
 {
-  "name": "Clock It 💸",
+  "name": "Clock It",
   "short_name": "Clock It",
   "description": "Clock in, clock out, get paid. Timer + professional invoices + notes.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#1a0b2e",
-  "theme_color": "#1a0b2e",
+  "background_color": "#ffffff",
+  "theme_color": "#1c4f8f",
   "orientation": "portrait",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },

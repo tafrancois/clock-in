@@ -3,18 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Clock It 💸</title>
+  <title>Clock It</title>
   <meta name="description" content="Clock in, clock out, get paid. Timer + professional invoices for Independent Facilitator work." />
-  <meta name="theme-color" content="#1a0b2e" />
+  <meta name="theme-color" content="#1c4f8f" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Clock It" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=JetBrains+Mono:wght@500;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -38,7 +38,7 @@
       <div class="card clock-card" id="clock-card"></div>
 
       <div class="section-head">
-        <h2>⏱️ Time Log <small class="hint">raw hours</small></h2>
+        <h2>Time Log <small class="hint">raw hours</small></h2>
         <button class="btn ghost small" id="btn-add-manual">+ Add time manually</button>
       </div>
       <div id="recent-list"></div>
@@ -47,10 +47,10 @@
 
     <!-- ============ INVOICES TAB ============ -->
     <section class="tab" id="tab-invoices">
-      <h1 class="page-title">Official Invoices 🧾</h1>
+      <h1 class="page-title">Official Invoices</h1>
       <div class="seg wide-seg" id="inv-view">
-        <button data-v="new" class="on">✍️ New invoice</button>
-        <button data-v="past">📚 Past invoices <b id="past-count"></b></button>
+        <button data-v="new" class="on">New Invoice</button>
+        <button data-v="past">Past Invoices <b id="past-count"></b></button>
       </div>
 
       <!-- build a new official invoice from raw hours -->
@@ -80,10 +80,10 @@
             <label class="grow">Invoice date <input type="date" id="inv-date" /></label>
           </div>
           <div class="row wrap gap mt">
-            <button class="btn lime grow" id="btn-save-official">✅ Save as official invoice</button>
-            <button class="btn ghost" id="btn-print-draft">🖨️ Print draft</button>
+            <button class="btn lime grow" id="btn-save-official">Save as Official Invoice</button>
+            <button class="btn ghost" id="btn-print-draft">Print Draft</button>
           </div>
-          <p class="hint">Saving freezes a copy under 📚 Past invoices so you can print it anytime. Choose “Save as PDF” in the print screen, then upload it to DocuSign.</p>
+          <p class="hint">Saving freezes a copy under Past Invoices so you can print it anytime. Choose “Save as PDF” in the print screen, then upload it to DocuSign.</p>
         </div>
 
         <div class="paper-wrap"><div id="invoice-doc"></div></div>
@@ -92,9 +92,9 @@
       <!-- saved / imported official invoices -->
       <div id="inv-past" class="hidden">
         <div class="card import-card" id="import-card">
-          <h3>📤 Import old invoices</h3>
+          <h3>Import Past Invoices</h3>
           <p class="hint" style="margin-top:0">Upload PDFs, spreadsheets (.xlsx / .csv), or photos of past invoices or time cards. Gemini reads them, adds the hours to your Time Log, and files each invoice here. You review everything before it saves.</p>
-          <label class="btn magic mt">📤 Choose files <input type="file" id="file-invoices" multiple accept=".pdf,.xlsx,.xlsm,.xls,.ods,.csv,.tsv,.txt,image/*,application/pdf" hidden /></label>
+          <label class="btn magic mt">Choose Files <input type="file" id="file-invoices" multiple accept=".pdf,.xlsx,.xlsm,.xls,.ods,.csv,.tsv,.txt,image/*,application/pdf" hidden /></label>
           <div id="import-status"></div>
         </div>
         <div id="inv-viewer" class="hidden"></div>
@@ -104,12 +104,12 @@
 
     <!-- ============ NOTES TAB ============ -->
     <section class="tab" id="tab-notes">
-      <h1 class="page-title">Notes 📝</h1>
+      <h1 class="page-title">Notes</h1>
       <div class="card">
         <textarea id="note-text" rows="3" placeholder="Brain dump here… call Victoria back, ask Mains'l about the elevator invoice, etc."></textarea>
         <div class="row wrap gap mt">
-          <label class="inline">⏰ Remind me <input type="date" id="note-remind" /></label>
-          <label class="inline check"><input type="checkbox" id="note-pin" /> 📌 Pin</label>
+          <label class="inline">Remind me <input type="date" id="note-remind" /></label>
+          <label class="inline check"><input type="checkbox" id="note-pin" /> Pin</label>
           <button class="btn primary grow" id="btn-add-note">Add note</button>
         </div>
       </div>
@@ -117,9 +117,9 @@
         <input type="search" id="note-search" class="grow" placeholder="Search notes…" />
         <div class="seg" id="note-filter">
           <button data-f="all" class="on">All</button>
-          <button data-f="remind">⏰</button>
-          <button data-f="pinned">📌</button>
-          <button data-f="done">✅</button>
+          <button data-f="remind">Reminders</button>
+          <button data-f="pinned">Pinned</button>
+          <button data-f="done">Done</button>
         </div>
       </div>
       <div id="notes-list"></div>
@@ -127,19 +127,19 @@
 
     <!-- ============ SETTINGS TAB ============ -->
     <section class="tab" id="tab-settings">
-      <h1 class="page-title">Settings ⚙️</h1>
+      <h1 class="page-title">Settings</h1>
 
       <div class="card">
-        <h3>💰 Pay</h3>
+        <h3>Pay</h3>
         <label>Hourly rate ($) <input type="number" step="0.01" min="0" data-set="rate" /></label>
       </div>
 
       <div class="card">
-        <h3>✨ Gemini</h3>
+        <h3>Gemini</h3>
         <label>API key
           <div class="row gap">
             <input type="password" data-set="apiKey" class="grow" autocomplete="off" placeholder="AIza…" />
-            <button class="btn ghost small" id="btn-toggle-key">👁️</button>
+            <button class="btn ghost small" id="btn-toggle-key">Show</button>
           </div>
         </label>
         <label>Model
@@ -147,17 +147,17 @@
           <datalist id="model-list"></datalist>
         </label>
         <div class="row gap wrap">
-          <button class="btn ghost small" id="btn-test-key">🔌 Test key &amp; load models</button>
+          <button class="btn ghost small" id="btn-test-key">Test Key</button>
           <span class="hint" id="key-status"></span>
         </div>
         <label>Names &amp; terms Gemini should spell right
           <textarea rows="4" data-set="glossary"></textarea>
         </label>
-        <p class="hint">Your key stays on this device (saved in this browser only). It's sent only to Google when you tap ✨.</p>
+        <p class="hint">Your key stays on this device (saved in this browser only). It's sent only to Google when you use Gemini.</p>
       </div>
 
       <div class="card">
-        <h3>🧾 Invoice details</h3>
+        <h3>Invoice Details</h3>
         <div class="grid2">
           <label>Your name <input data-set="vendorName" /></label>
           <label>Your title <input data-set="vendorTitle" /></label>
@@ -177,22 +177,22 @@
       </div>
 
       <div class="card">
-        <h3>💾 Backup</h3>
-        <p class="hint">Everything lives in this browser. Back up now and then so a cleared cache can't eat your hours!</p>
+        <h3>Backup</h3>
+        <p class="hint">Everything lives in this browser. Back up now and then so a cleared cache can't erase your hours.</p>
         <div class="row gap wrap">
-          <button class="btn ghost" id="btn-export">⬇️ Download backup</button>
-          <label class="btn ghost">⬆️ Restore backup <input type="file" id="file-import" accept="application/json" hidden /></label>
+          <button class="btn ghost" id="btn-export">Download Backup</button>
+          <label class="btn ghost">Restore Backup <input type="file" id="file-import" accept="application/json" hidden /></label>
         </div>
       </div>
-      <p class="hint center">Clock It v1.1 · made with chaos 💜</p>
+      <p class="hint center">Clock It v1.2</p>
     </section>
   </main>
 
   <nav class="tabbar">
-    <button data-tab="clock" class="on"><span>⏱️</span>Clock</button>
-    <button data-tab="invoices"><span>🧾</span>Invoices</button>
-    <button data-tab="notes"><span>📝</span>Notes<b class="badge hidden" id="notes-badge"></b></button>
-    <button data-tab="settings"><span>⚙️</span>Settings</button>
+    <button data-tab="clock" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6M12 2v3"/></svg>Clock</button>
+    <button data-tab="invoices"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h9l4 4v16H6z"/><path d="M15 2v4h4M9 11h7M9 15h7M9 19h4"/></svg>Invoices</button>
+    <button data-tab="notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Notes<b class="badge hidden" id="notes-badge"></b></button>
+    <button data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Settings</button>
   </nav>
 
   <div id="modal-root"></div>
