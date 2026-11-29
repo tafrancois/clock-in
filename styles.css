@@ -161,7 +161,13 @@ input[type=checkbox] { width: auto; margin: 0; accent-color: var(--blue); transf
 input:focus, textarea:focus { border-color: var(--blue-2); box-shadow: 0 0 0 3px rgba(45,108,192,.15); }
 label.inline input { width: auto; margin: 0; }
 textarea { resize: vertical; line-height: 1.45; }
-input[type=date], input[type=time], input[type=month] { color-scheme: light; }
+input[type=date], input[type=time], input[type=month] {
+  color-scheme: light; -webkit-appearance: none; appearance: none;
+  min-width: 0; max-width: 100%; display: block; min-height: 46px; text-align: left;
+}
+input::-webkit-date-and-time-value { text-align: left; }
+.row > label, .row > .grow { min-width: 0; }
+.grid2 > label { min-width: 0; }
 .field-label { font-weight: 700; margin-bottom: 10px; text-transform: uppercase; letter-spacing: .12em; font-size: 13px; color: var(--blue); }
 
 .row { display: flex; align-items: center; }

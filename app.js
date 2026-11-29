@@ -37,6 +37,12 @@ const DEFAULT_SETTINGS = {
 /* ---------------- state ---------------- */
 let S = migrate(loadState());
 function migrate(st) {
+  // Fix sessions saved as a full 24 hours by the old same-minute bug (start and end on the same clock minute)
+  st.entries.forEach((e) => {
+    const a = new Date(e.start), b = new Date(e.end);
+    const mins = Math.floor(b / 60000) - Math.floor(a / 60000);
+    if (mins >= 1440 && mins % 1440 === 0 && a.getHours() === b.getHours() && a.getMinutes() === b.getMinutes()) e.end = e.start;
+  });
   // v1 invoices stored only entryIds; give them frozen line items
   st.invoices = st.invoices.map((v) => {
     if (v.items) return v;
@@ -445,7 +451,7 @@ function openEntryModal(id, opts = {}) {
     const base = parseDay(day);
     const s = new Date(base); s.setHours(sh, sm, 0, 0);
     const en = new Date(base); en.setHours(eh, em, 0, 0);
-    if (en <= s) en.setDate(en.getDate() + 1); // past midnight
+    if (en < s) en.setDate(en.getDate() + 1); // end earlier than start = past midnight (same minute = 0)
     return { start: s, end: en };
   };
   const recalc = () => {
