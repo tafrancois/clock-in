@@ -432,7 +432,15 @@ function openEntryModal(id, opts = {}) {
     <label>What did you do? (rough notes are fine)
       <textarea id="m-raw" rows="4" placeholder="ok so i called rose about the 331 thing and fixed the spending plan and emailed mom the schedules…">${esc(e.raw)}</textarea>
     </label>
-    <button class="btn magic mt" id="m-polish">Polish with Gemini</button>
+    <div class="polish-row mt">
+      <button class="btn magic" id="m-polish">Polish with Gemini</button>
+      <label class="switch" title="Gemini asks clarifying questions before writing">
+        <input type="checkbox" id="m-qmode" ${S.settings.questionMode !== false ? 'checked' : ''} />
+        <span class="track"><span class="knob"></span></span>
+        <span class="switch-label">Question mode</span>
+      </label>
+    </div>
+    <div id="m-questions"></div>
     <label>Invoice description (what shows on the invoice; edit freely)
       <textarea id="m-desc" rows="5" placeholder="Your professional description shows up here.">${esc(e.desc)}</textarea>
     </label>
@@ -461,21 +469,58 @@ function openEntryModal(id, opts = {}) {
   ['#m-date', '#m-start', '#m-end'].forEach((s) => $(s, m).addEventListener('input', recalc));
   recalc();
 
-  $('#m-polish', m).onclick = async (ev) => {
-    const r = read();
+  $('#m-qmode', m).onchange = (ev) => {
+    S.settings.questionMode = ev.target.checked; save();
+    if (!ev.target.checked) $('#m-questions', m).innerHTML = '';
+    toast(ev.target.checked ? 'Question mode ON: Gemini will ask if anything is unclear 🤔' : 'Question mode OFF: Gemini writes straight from your notes ✍️');
+  };
+  const when = () => { const r = read(); return { date: r ? r.start : new Date(e.start), mins: r ? minutesBetween(r.start, r.end) : min }; };
+  const btnP = $('#m-polish', m);
+  const busy = (on, label) => { btnP.disabled = on; btnP.textContent = on ? label : 'Polish with Gemini'; };
+
+  // write the description (optionally with question answers already folded into the notes)
+  const writeNow = async () => {
+    const raw = $('#m-raw', m).value.trim();
+    const { date, mins } = when();
+    busy(true, 'Gemini is writing…');
+    try {
+      $('#m-desc', m).value = await polishText(raw, date, mins);
+      $('#m-questions', m).innerHTML = '';
+      toast('✨ Ooh, fancy!');
+    } catch (err) { toast(err.message, true, 5000); }
+    finally { busy(false); }
+  };
+
+  btnP.onclick = async () => {
     const raw = $('#m-raw', m).value.trim();
     if (!raw) { toast('Type (or dictate) what you did first! 🎤', true); return; }
-    const btn = ev.currentTarget;
-    btn.disabled = true; btn.textContent = 'Gemini is writing…';
-    try {
-      const out = await polishText(raw, r ? r.start : new Date(e.start), r ? minutesBetween(r.start, r.end) : min);
-      $('#m-desc', m).value = out;
-      toast('✨ Ooh, fancy!');
-    } catch (err) {
-      toast(err.message, true, 5000);
-    } finally {
-      btn.disabled = false; btn.textContent = 'Polish with Gemini';
+    if (!$('#m-qmode', m).checked) return writeNow();
+    const { date, mins } = when();
+    busy(true, 'Gemini is reading…');
+    let res;
+    try { res = await askQuestions(raw, date, mins); }
+    catch (err) { toast(err.message, true, 5000); busy(false); return; }
+    busy(false);
+    if (!res.questions.length) {
+      if (res.description) { $('#m-desc', m).value = res.description; toast('Your notes were clear, no questions needed ✨'); }
+      else writeNow();
+      return;
     }
+    const box = $('#m-questions', m);
+    box.innerHTML = `<div class="q-card">
+      <div class="q-head">A few quick questions <span class="hint">(answer any, skip the rest)</span></div>
+      ${res.questions.map((q, i) => `<div class="q"><div class="q-text">${i + 1}. ${esc(q)}</div><textarea class="q-ans" rows="2" data-q="${esc(q)}" placeholder="Your answer (or leave blank)"></textarea></div>`).join('')}
+      <div class="row wrap gap mt">
+        <button class="btn grow" id="q-write">Write It With My Answers</button>
+        <button class="btn ghost grow" id="q-skip">Skip, Just Write It</button>
+      </div></div>`;
+    $('.q-ans', box)?.focus();
+    $('#q-write', box).onclick = () => {
+      const qa = $$('.q-ans', box).filter((t) => t.value.trim()).map((t) => `Q: ${t.dataset.q}\nA: ${t.value.trim()}`);
+      if (qa.length) { const ta = $('#m-raw', m); ta.value = ta.value.trim() + '\n\n' + qa.join('\n'); }
+      writeNow();
+    };
+    $('#q-skip', box).onclick = writeNow;
   };
 
   $('#m-cancel', m).onclick = () => {
@@ -535,6 +580,7 @@ Rules:
 - Do NOT invent tasks, people, outcomes, or details that are not in the notes. If something is vague, stay general instead of guessing.
 - Be concrete: who was contacted, about what, and what was produced, sent, or decided.
 - Usually 1–6 sentences; match the amount of work described. Sentences may start with the action verb (e.g., "Reviewed…", "Met with…") without "I".
+- The notes may end with "Q:"/"A:" pairs from clarifying questions. Treat the answers as facts from the user and work them in; never include the questions themselves.
 - Output only the description text.
 
 Examples:
@@ -596,6 +642,24 @@ function textOf(j) {
   const text = parts.filter((p) => p.text && !p.thought).map((p) => p.text).join('').trim();
   if (!text) throw new Error('Gemini returned nothing' + (j.promptFeedback?.blockReason ? ` (${j.promptFeedback.blockReason})` : '') + '. Try again?');
   return text;
+}
+
+async function askQuestions(raw, date, minutes) {
+  const instr = systemPrompt() + `
+
+QUESTION MODE: Before writing, decide whether the notes are specific enough for an accurate, professional invoice description.
+- If they are, set "ready": true, "questions": [], and put the finished description in "description".
+- If key facts are missing or vague, set "ready": false, "description": "", and ask 1 to 3 short, friendly, specific questions that would most improve accuracy, such as who was involved, what document or topic, what was produced or sent, or what the outcome was.
+- Never ask about the date, time worked, hourly rate, or anything already stated in the notes. Don't ask more than 3. Plain language, one sentence each.
+Return ONLY JSON: {"ready": boolean, "questions": [string], "description": string}`;
+  const j = await callGemini({
+    systemInstruction: { parts: [{ text: instr }] },
+    contents: [{ role: 'user', parts: [{ text: `Date: ${fmtDate(date)}. Time worked: ${hm(minutes)}.\n\nNOTES: ${raw}` }] }],
+    generationConfig: { responseMimeType: 'application/json' },
+  });
+  const d = parseJSONLoose(textOf(j));
+  const questions = (Array.isArray(d.questions) ? d.questions : []).map((q) => String(q).trim()).filter(Boolean).slice(0, 3);
+  return { questions: d.ready ? [] : questions, description: String(d.description || '').trim() };
 }
 
 async function polishText(raw, date, minutes) {

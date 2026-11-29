@@ -1,5 +1,5 @@
 // Clock It service worker — offline app shell
-const CACHE = 'clockit-v1.2.2';
+const CACHE = 'clockit-v1.3.0';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icons/favicon.png', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
