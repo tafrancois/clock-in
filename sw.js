@@ -1,5 +1,5 @@
 // Clock It service worker — offline app shell
-const CACHE = 'clockit-v1.3.0';
+const CACHE = 'clockit-v1.3.1';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icons/favicon.png', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -33,10 +33,16 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return;
 
   // App files: network first (so updates show up), cache fallback when offline
+  // App files: network first (so updates show up). If the network fails OR the site returns an
+  // error page (404/500 — e.g. GitHub Pages switched off), fall back to the saved offline copy.
+  const offline = (res) => caches.match(req).then((r) => r || (req.mode === 'navigate' ? caches.match('index.html') : null)).then((r) => r || res || Response.error());
   e.respondWith(
     fetch(req)
-      .then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); return res; })
-      .catch(() => caches.match(req).then((r) => r || caches.match('index.html')))
+      .then((res) => {
+        if (!res.ok) return offline(res);
+        const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); return res;
+      })
+      .catch(() => offline())
   );
 });
 
