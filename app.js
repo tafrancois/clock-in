@@ -741,6 +741,150 @@ function printInvoice(v) {
   setTimeout(() => { window.print(); document.title = old; }, 50);
 }
 
+/* ---------- real PDF (works in the iPhone home-screen app, where print() is ignored) ---------- */
+let pdfLibPromise = null;
+function loadPdfLib() {
+  if (window.jspdf?.jsPDF?.API?.autoTable) return Promise.resolve(window.jspdf.jsPDF);
+  if (pdfLibPromise) return pdfLibPromise;
+  const add = (src) => new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = () => rej(new Error("Couldn't load the PDF maker. Check your connection and try again.")); document.head.appendChild(sc); });
+  pdfLibPromise = add('vendor/jspdf.umd.min.js').then(() => add('vendor/jspdf.plugin.autotable.min.js')).then(() => window.jspdf.jsPDF)
+    .catch((e) => { pdfLibPromise = null; throw e; });
+  return pdfLibPromise;
+}
+const pdfFileName = (v) => `Invoice_${v.no || 'draft'}${v.start && v.end ? '_' + periodLabel(v.start, v.end).replace(/,/g, '').replace(/\s*–\s*/g, '-').replace(/\s+/g, '_') : ''}.pdf`;
+
+function buildInvoicePDF(jsPDF, v) {
+  const s = S.settings, r = Number(v.rate) || rate(), tot = itemsTotal(v.items);
+  const doc = new jsPDF({ unit: 'pt', format: 'letter' });
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 43, ink = [27, 27, 27], grey = [102, 102, 102];
+  doc.setProperties({ title: pdfFileName(v).replace(/\.pdf$/, ''), author: s.vendorName, subject: 'Invoice' });
+
+  // header
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(30); doc.setTextColor(...ink);
+  doc.text('INVOICE', M, M + 24, { charSpace: 2 });
+  const meta = [['Invoice no.', v.no || ''], ['Invoice date', v.date ? fmtLongDate(parseDay(v.date)) : ''], ['Service period', v.start && v.end ? periodLabel(v.start, v.end) : '']];
+  doc.setFontSize(10);
+  meta.forEach(([k, val], i) => {
+    const y = M + 6 + i * 14;
+    doc.setFont('helvetica', i === 0 ? 'bold' : 'normal'); doc.setTextColor(...ink);
+    const vw = doc.getTextWidth(val); doc.text(val, W - M, y, { align: 'right' });
+    doc.setFont('helvetica', 'normal'); doc.setTextColor(...grey); doc.text(k, W - M - vw - 6, y, { align: 'right' });
+  });
+  let y = M + 44;
+  doc.setDrawColor(...ink); doc.setLineWidth(1.5); doc.line(M, y, W - M, y);
+
+  // parties
+  y += 22;
+  const colW = (W - 2 * M - 36) / 3;
+  const cols = [
+    ['FROM (VENDOR)', [s.vendorName, s.vendorTitle, s.vendorEmail, s.vendorPhone]],
+    ['BILL TO (FMS)', [s.fmsName, s.fmsEmail]],
+    ['PARTICIPANT', [s.participantName, `UCI ${s.participantUCI}`, s.participantRC]],
+  ];
+  let partyBottom = y;
+  cols.forEach(([head, lines], i) => {
+    const x = M + i * (colW + 18);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...grey); doc.text(head, x, y, { charSpace: .6 });
+    let ly = y + 14;
+    lines.filter(Boolean).forEach((ln, j) => {
+      doc.setFont('helvetica', j === 0 ? 'bold' : 'normal'); doc.setFontSize(10); doc.setTextColor(...ink);
+      doc.splitTextToSize(String(ln), colW).forEach((part) => { doc.text(part, x, ly); ly += 13; });
+    });
+    partyBottom = Math.max(partyBottom, ly);
+  });
+
+  // service code bar
+  y = partyBottom + 8;
+  doc.setFillColor(242, 242, 242); doc.rect(M, y, W - 2 * M, 22, 'F');
+  doc.setFontSize(10); doc.setTextColor(...ink);
+  doc.setFont('helvetica', 'bold'); doc.text('Service code:', M + 8, y + 14.5);
+  const codeX = M + 8 + doc.getTextWidth('Service code:') + 4;
+  doc.setFont('helvetica', 'normal'); doc.text(String(s.serviceCode), codeX, y + 14.5);
+  const rateTxt = `${money(r)} per hour, prorated to the minute`;
+  const rateW = doc.getTextWidth(rateTxt);
+  doc.text(rateTxt, W - M - 8, y + 14.5, { align: 'right' });
+  doc.setFont('helvetica', 'bold'); doc.text('Rate:', W - M - 8 - rateW - 4, y + 14.5, { align: 'right' });
+
+  // table
+  y += 42;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('Services provided', M, y);
+  doc.autoTable({
+    startY: y + 8, margin: { left: M, right: M, top: M, bottom: M },
+    head: [['DATE', 'TIME', 'HOURS', 'SERVICE PROVIDED', 'AMOUNT']],
+    body: v.items.map((i) => [fmtDate(parseDay(i.day)), i.startTime ? `${t12(i.startTime)} –\n${t12(i.endTime || '')}`.trim() : '', hm(i.minutes), i.desc || '(description needed)', money(i.amount)]),
+    foot: [['Total', '', hm(tot.minutes), '', money(tot.amount)]],
+    theme: 'plain', showFoot: 'lastPage',
+    styles: { font: 'helvetica', fontSize: 9.5, textColor: ink, cellPadding: { top: 6, bottom: 6, left: 5, right: 5 }, valign: 'top', overflow: 'linebreak' },
+    headStyles: { fontStyle: 'bold', fontSize: 8, textColor: [85, 85, 85] },
+    footStyles: { fontStyle: 'bold', fontSize: 9.5 },
+    columnStyles: { 0: { cellWidth: 64 }, 1: { cellWidth: 66 }, 2: { cellWidth: 40 }, 4: { cellWidth: 62, halign: 'right' } },
+    didParseCell: (d) => { if (d.column.index === 4) d.cell.styles.halign = 'right'; },
+    didDrawCell: (d) => {
+      const { x, y: cy, width, height } = d.cell;
+      if (d.section === 'head') { doc.setDrawColor(...ink); doc.setLineWidth(1.2); doc.line(x, cy + height, x + width, cy + height); }
+      if (d.section === 'body') { doc.setDrawColor(221, 221, 221); doc.setLineWidth(.6); doc.line(x, cy + height, x + width, cy + height); }
+      if (d.section === 'foot') { doc.setDrawColor(...ink); doc.setLineWidth(1.2); doc.line(x, cy, x + width, cy); }
+    },
+  });
+  y = doc.lastAutoTable.finalY + 20;
+
+  // total due + certification (keep together on one page)
+  const need = 210;
+  if (y + need > H - M) { doc.addPage(); y = M + 10; }
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...ink);
+  doc.text(`Total due: ${money(tot.amount)} (${hmWords(tot.minutes)} at ${money(r)} per hour)`, M, y);
+  y += 34;
+  doc.text('Certification and approval', M, y);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+  const sig = (text, label, at) => {
+    doc.text(text, M, at);
+    const ly = at + 38, dateW = 137;
+    doc.setDrawColor(...ink); doc.setLineWidth(.7);
+    doc.line(M, ly, W - M - dateW - 22, ly); doc.line(W - M - dateW, ly, W - M, ly);
+    doc.setFontSize(9.5); doc.text(label, M, ly + 12); doc.text('Date:', W - M - dateW, ly + 12); doc.setFontSize(10);
+    return ly + 12;
+  };
+  y = sig('I certify that all services specified in this invoice have been provided to the participant.', `${s.vendorName}, ${s.vendorTitle} (vendor)`, y + 18);
+  sig("I approve this invoice for payment from the participant's Self-Determination Program budget.", `${s.approverName}, ${s.approverTitle}`, y + 30);
+  return doc;
+}
+
+function blobDownload(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+async function shareOrDownload(blob, name) {
+  const file = new File([blob], name, { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return 'shared'; }
+    catch (err) {
+      if (err.name === 'AbortError') return 'cancelled';
+      if (err.name === 'NotAllowedError') return 'needs-tap'; // iPhone wants a fresh tap
+    }
+  }
+  blobDownload(blob, name); return 'downloaded';
+}
+
+async function savePDF(v, btn) {
+  const label = btn?.textContent;
+  if (btn) { btn.disabled = true; btn.textContent = 'Making PDF…'; }
+  try {
+    const jsPDF = await loadPdfLib();
+    const blob = buildInvoicePDF(jsPDF, v).output('blob');
+    const name = pdfFileName(v);
+    const how = await shareOrDownload(blob, name);
+    if (how === 'needs-tap') {
+      const m = openModal(`<h2>Your PDF is ready</h2><p class="hint">${esc(name)}</p>
+        <div class="modal-actions"><button class="btn ghost" id="p-close">Close</button><button class="btn" id="p-share">Share / Save PDF</button></div>`);
+      $('#p-close', m).onclick = closeModal;
+      $('#p-share', m).onclick = async () => { const h = await shareOrDownload(blob, name); if (h !== 'needs-tap') closeModal(); };
+    } else if (how === 'downloaded') toast('PDF downloaded 📄');
+  } catch (err) { toast(err.message, true, 5000); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = label; } }
+}
+const isIOSApp = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
 /* ---------- builder state ---------- */
 const inv = (() => {
   const d = new Date();
@@ -759,6 +903,7 @@ function draftInvoice() {
 }
 
 function renderInvoices() {
+  loadPdfLib().catch(() => {});
   $$('#inv-view button').forEach((b) => b.classList.toggle('on', b.dataset.v === inv.view));
   $('#inv-new').classList.toggle('hidden', inv.view !== 'new');
   $('#inv-past').classList.toggle('hidden', inv.view !== 'past');
@@ -852,7 +997,8 @@ function renderPast() {
       <div class="row wrap gap">
         <button class="btn ghost small" id="v-back">← All Invoices</button>
         <span class="grow"></span>
-        <button class="btn primary" id="v-print">Print / Save as PDF</button>
+        <button class="btn primary" id="v-pdf">Save / Share PDF</button>
+        <button class="btn ghost small ${isIOSApp() ? 'hidden' : ''}" id="v-print">Print</button>
         <button class="btn danger small" id="v-del">Delete</button>
       </div>
       <div class="card mt">
@@ -867,6 +1013,7 @@ function renderPast() {
       <div class="paper-wrap"><div>${invoiceHTML(open)}</div></div>`;
     $('#v-back').onclick = () => { inv.openId = null; renderPast(); };
     $('#v-print').onclick = () => printInvoice(open);
+    $('#v-pdf').onclick = (ev) => savePDF(open, ev.currentTarget);
     $('#v-del').onclick = () => {
       if (!confirm(`Delete official invoice ${open.no}? Your raw hours stay in the Time Log.`)) return;
       S.invoices = S.invoices.filter((x) => x.id !== open.id);
@@ -905,10 +1052,10 @@ $('#inv-end').onchange = (e) => { inv.end = e.target.value; renderBuilder(); };
 $('#inv-no').oninput = (e) => { inv.no = e.target.value; inv.touchedNo = true; $('#invoice-doc').innerHTML = invoiceHTML(draftInvoice().v); };
 $('#inv-date').onchange = (e) => { inv.date = e.target.value; renderBuilder(); };
 $('#btn-save-official').onclick = saveOfficial;
-$('#btn-print-draft').onclick = () => {
+$('#btn-print-draft').onclick = (ev) => {
   const { list, v } = draftInvoice();
-  if (!list.length) { toast('No sessions in this period to print!', true); return; }
-  printInvoice(v);
+  if (!list.length) { toast('No sessions in this period yet!', true); return; }
+  savePDF(v, ev.currentTarget);
 };
 
 /* =========================================================
