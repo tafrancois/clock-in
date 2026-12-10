@@ -353,3 +353,14 @@ input::-webkit-date-and-time-value { text-align: left; }
 .q { margin-top: 12px; }
 .q-text { font-size: 17px; line-height: 1.4; }
 .q-ans { margin-top: 6px; }
+
+/* ---------- v1.5: pause / resume ---------- */
+.clock-btns { display: flex; flex-wrap: wrap; gap: 14px 18px; justify-content: center; margin: 6px 0; }
+.clock-btns .big-btn { width: auto; flex: 1 1 150px; max-width: 220px; padding: 18px 20px; font-size: 22px; margin: 4px 0; }
+.big-btn.pause { background: var(--paper); color: var(--blue); }
+.big-btn.pause:hover { background: var(--sky); }
+.clock-card.paused { background: repeating-linear-gradient(135deg, #fffaf0 0 14px, #ffffff 14px 28px); border-color: #d9bf7a; }
+.clock-card.paused .timer { color: var(--muted); }
+.brk-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 10px; padding: 4px 10px 8px; margin-top: 8px; border-left: 3px solid var(--line-2); background: var(--sky); }
+.brk-row .b-x { margin-bottom: 6px; }
+.paper .seg-gap { display: block; height: 4px; }

@@ -112,8 +112,26 @@ function minutesBetween(start, end) {
 }
 const rate = () => Number(S.settings.rate) || 0;
 const pay = (min) => Math.round(min * rate() / 60 * 100) / 100;
-const entryMin = (e) => minutesBetween(e.start, e.end);
-const runningMin = () => (S.running ? minutesBetween(S.running.start, new Date()) : 0);
+/* Worked stretches of a session: start→end with any breaks cut out. Billing sums each stretch to the minute. */
+function segmentsOf(e, endAt) {
+  const end = new Date(endAt || e.end), start = new Date(e.start);
+  const brs = (e.breaks || []).filter((b) => b.start && b.end).map((b) => [new Date(b.start), new Date(b.end)]).sort((a, b) => a[0] - b[0]);
+  const segs = []; let cur = start;
+  for (const [bs, be] of brs) {
+    if (be <= cur || bs >= end) continue;
+    if (bs > cur) segs.push([cur, bs]);
+    if (be > cur) cur = be;
+  }
+  if (end > cur) segs.push([cur, end]);
+  return segs.length ? segs : [[start, start]];
+}
+const segMin = (segs) => segs.reduce((a, [x, y]) => a + minutesBetween(x, y), 0);
+const entryMin = (e) => (e.breaks?.length ? segMin(segmentsOf(e)) : minutesBetween(e.start, e.end));
+const breakMin = (e) => Math.max(0, minutesBetween(e.start, e.end) - entryMin(e));
+const runningEnd = () => (S.running?.pausedAt ? new Date(S.running.pausedAt) : new Date());
+const runningMin = () => (S.running ? segMin(segmentsOf(S.running, runningEnd())) : 0);
+// a pause that starts and ends on the same clock minute changes nothing on the invoice, so drop it
+const cleanBreaks = (brs) => (brs || []).filter((b) => b.start && b.end && Math.floor(new Date(b.end) / 60000) > Math.floor(new Date(b.start) / 60000));
 
 function periodLabel(startDay, endDay) {
   const a = parseDay(startDay), b = parseDay(endDay);
@@ -259,20 +277,27 @@ function renderHero() {
 function renderClockCard() {
   const card = $('#clock-card');
   if (S.running) {
+    const paused = !!S.running.pausedAt;
+    const brk = minutesBetween(S.running.start, runningEnd()) - runningMin();
     card.classList.add('running');
+    card.classList.toggle('paused', paused);
     card.innerHTML = `
-      <div class="sticker pink">On the Clock</div>
+      <div class="sticker ${paused ? 'yellow' : 'pink'}">${paused ? 'Paused' : 'On the Clock'}</div>
       <div class="timer" id="timer">00:00:00</div>
-      <div class="since">Started at ${fmtTime(S.running.start)} · <span id="run-money">${money(pay(runningMin()))}</span> so far</div>
-      <button class="big-btn stop" id="btn-stop">Clock Out</button>
+      <div class="since">Started at ${fmtTime(S.running.start)}${paused ? ` · paused at ${fmtTime(S.running.pausedAt)}` : ''}${brk > 0 ? ` · ${hm(brk)} on break` : ''} · <span id="run-money">${money(pay(runningMin()))}</span> so far</div>
+      <div class="clock-btns">
+        ${paused ? `<button class="big-btn" id="btn-resume">Resume</button>` : `<button class="big-btn pause" id="btn-pause">Pause</button>`}
+        <button class="big-btn stop" id="btn-stop">Clock Out</button>
+      </div>
       <label style="text-align:left;margin-top:18px">What are you working on? (scribble anything; you can fix it later)
         <textarea id="run-notes" rows="3" placeholder="call w rose abt 331 budget thing, fixed spending plan, emailed mom…">${esc(S.running.raw)}</textarea>
       </label>`;
     $('#btn-stop').onclick = clockOut;
+    if (paused) $('#btn-resume').onclick = resumeClock; else $('#btn-pause').onclick = pauseClock;
     $('#run-notes').oninput = (e) => { S.running.raw = e.target.value; save(); };
     updateTimer();
   } else {
-    card.classList.remove('running');
+    card.classList.remove('running', 'paused');
     card.innerHTML = `
       <button class="big-btn" id="btn-start">Clock In</button>
       <p class="hint">Rate: ${money(rate())}/hr · prorated to the minute</p>`;
@@ -282,12 +307,14 @@ function renderClockCard() {
 
 function updateTimer() {
   if (!S.running) return;
-  const secs = Math.max(0, Math.floor((Date.now() - new Date(S.running.start).getTime()) / 1000));
+  const endMs = runningEnd().getTime();
+  const breakMs = (S.running.breaks || []).reduce((a, b) => a + Math.max(0, new Date(b.end) - new Date(b.start)), 0);
+  const secs = Math.max(0, Math.floor((endMs - new Date(S.running.start).getTime() - breakMs) / 1000));
   const t = $('#timer');
   if (t) t.textContent = `${pad(Math.floor(secs / 3600))}:${pad(Math.floor(secs / 60) % 60)}:${pad(secs % 60)}`;
   const rm = $('#run-money');
   if (rm) rm.textContent = money(pay(runningMin()));
-  document.title = `${hm(runningMin())} · Clock It`;
+  document.title = `${S.running.pausedAt ? 'Paused · ' : ''}${hm(runningMin())} · Clock It`;
   checkMilestones();
 }
 
@@ -322,7 +349,7 @@ function notify(title, body) {
 }
 
 function clockIn() {
-  S.running = { start: new Date().toISOString(), raw: '', m1: false, m4: false };
+  S.running = { start: new Date().toISOString(), raw: '', m1: false, m4: false, breaks: [], pausedAt: null };
   save();
   $('#motivation').className = 'motivation hidden';
   toast(pick(MSG_START));
@@ -331,11 +358,26 @@ function clockIn() {
   renderClock();
 }
 
+function pauseClock() {
+  S.running.pausedAt = new Date().toISOString();
+  save(); renderClock();
+  toast('Paused ⏸️ Take your break, the clock is stopped.');
+}
+function resumeClock() {
+  S.running.breaks = cleanBreaks([...(S.running.breaks || []), { start: S.running.pausedAt, end: new Date().toISOString() }]);
+  S.running.pausedAt = null;
+  save(); renderClock();
+  toast('Back on the clock ▶️ Let\'s go!');
+}
+
 function clockOut() {
-  const end = new Date();
-  const min = minutesBetween(S.running.start, end);
+  // clocking out while paused ends the session when the pause began
+  const end = runningEnd();
+  const breaks = cleanBreaks(S.running.breaks);
+  const min = segMin(segmentsOf({ start: S.running.start, breaks }, end));
   if (min < 1 && !confirm("That's under a minute, so $0. Clock out anyway?")) return;
   const entry = { id: uid(), start: S.running.start, end: end.toISOString(), raw: S.running.raw || '', desc: '', invoiceNo: null };
+  if (breaks.length) entry.breaks = breaks;
   S.entries.push(entry);
   S.running = null;
   save();
@@ -359,6 +401,7 @@ function entryRow(e, opts = {}) {
   if (e.invoiceNo) tags.push(`<span class="tag inv">${esc(e.invoiceNo)}</span>`);
   if (e.source === 'import') tags.push(`<span class="tag yellow">imported</span>`);
   if (e.approxTime) tags.push(`<span class="tag warn">time estimated</span>`);
+  if (e.breaks?.length) tags.push(`<span class="tag inv">${hm(breakMin(e))} break</span>`);
   const text = e.desc ? esc(e.desc) : e.raw ? `<span class="raw">“${esc(e.raw)}”</span>` : `<span class="raw">No notes yet. Tap to add.</span>`;
   return `<div class="entry" data-id="${e.id}">
     <div class="when"><b>${today ? 'Today' : fmtDate(d).slice(0, 5)}</b>${fmtTime(e.start)}<br>${fmtTime(e.end)}</div>
@@ -428,6 +471,8 @@ function openEntryModal(id, opts = {}) {
       <label class="grow">Start <input type="time" id="m-start" value="${hhmm(e.start)}" /></label>
       <label class="grow">End <input type="time" id="m-end" value="${hhmm(e.end)}" /></label>
     </div>
+    <div id="m-breaks"></div>
+    <button class="btn ghost small mt" id="m-add-break">+ Add a break</button>
     <div class="hint" id="m-calc"></div>
     <label>What did you do? (rough notes are fine)
       <textarea id="m-raw" rows="4" placeholder="ok so i called rose about the 331 thing and fixed the spending plan and emailed mom the schedules…">${esc(e.raw)}</textarea>
@@ -451,6 +496,21 @@ function openEntryModal(id, opts = {}) {
       <button class="btn lime" id="m-save">Save</button>
     </div>`);
 
+  // breaks editor
+  const brkBox = $('#m-breaks', m);
+  const brkRow = (a = '', b = '') => {
+    const row = document.createElement('div');
+    row.className = 'brk-row';
+    row.innerHTML = `<label class="grow">Break from <input type="time" class="b-s" value="${a}" /></label>
+      <label class="grow">to <input type="time" class="b-e" value="${b}" /></label>
+      <button class="icon-btn b-x" title="Remove break">Remove</button>`;
+    $('.b-x', row).onclick = () => { row.remove(); recalc(); };
+    $$('input', row).forEach((i) => i.addEventListener('input', () => recalc()));
+    brkBox.appendChild(row);
+  };
+  (e.breaks || []).forEach((b) => brkRow(hhmm(b.start), hhmm(b.end)));
+  $('#m-add-break', m).onclick = () => { brkRow(); $('.brk-row:last-child .b-s', brkBox).focus(); };
+
   const read = () => {
     const day = $('#m-date', m).value;
     const [sh, sm] = $('#m-start', m).value.split(':').map(Number);
@@ -460,11 +520,20 @@ function openEntryModal(id, opts = {}) {
     const s = new Date(base); s.setHours(sh, sm, 0, 0);
     const en = new Date(base); en.setHours(eh, em, 0, 0);
     if (en < s) en.setDate(en.getDate() + 1); // end earlier than start = past midnight (same minute = 0)
-    return { start: s, end: en };
+    const at = (v) => { const [h, mi] = v.split(':').map(Number); const d = new Date(base); d.setHours(h, mi, 0, 0); if (d < s) d.setDate(d.getDate() + 1); return d; };
+    const breaks = $$('.brk-row', brkBox).map((row) => {
+      const a = $('.b-s', row).value, b = $('.b-e', row).value;
+      if (!a || !b) return null;
+      const bs = at(a); let be = at(b); if (be < bs) be.setDate(be.getDate() + 1);
+      return { start: bs.toISOString(), end: be.toISOString() };
+    }).filter(Boolean);
+    return { start: s, end: en, breaks: cleanBreaks(breaks) };
   };
   const recalc = () => {
     const r = read();
-    $('#m-calc', m).textContent = r ? `${hm(minutesBetween(r.start, r.end))} → ${money(pay(minutesBetween(r.start, r.end)))}` : '';
+    if (!r) { $('#m-calc', m).textContent = ''; return; }
+    const worked = entryMin(r), off = minutesBetween(r.start, r.end) - worked;
+    $('#m-calc', m).textContent = `${hm(worked)} worked${off > 0 ? ` (after ${hm(off)} of breaks)` : ''} → ${money(pay(worked))}`;
   };
   ['#m-date', '#m-start', '#m-end'].forEach((s) => $(s, m).addEventListener('input', recalc));
   recalc();
@@ -474,7 +543,7 @@ function openEntryModal(id, opts = {}) {
     if (!ev.target.checked) $('#m-questions', m).innerHTML = '';
     toast(ev.target.checked ? 'Question mode ON: Gemini will ask if anything is unclear 🤔' : 'Question mode OFF: Gemini writes straight from your notes ✍️');
   };
-  const when = () => { const r = read(); return { date: r ? r.start : new Date(e.start), mins: r ? minutesBetween(r.start, r.end) : min }; };
+  const when = () => { const r = read(); return { date: r ? r.start : new Date(e.start), mins: r ? entryMin(r) : min }; };
   const btnP = $('#m-polish', m);
   const busy = (on, label) => { btnP.disabled = on; btnP.textContent = on ? label : 'Polish with Gemini'; };
 
@@ -540,6 +609,7 @@ function openEntryModal(id, opts = {}) {
     const r = read();
     if (!r) { toast('Check the date and times', true); return; }
     const upd = { ...e, start: r.start.toISOString(), end: r.end.toISOString(), raw: $('#m-raw', m).value, desc: $('#m-desc', m).value.trim() };
+    if (r.breaks.length) upd.breaks = r.breaks; else delete upd.breaks;
     const i = S.entries.findIndex((x) => x.id === e.id);
     if (i >= 0) S.entries[i] = upd; else S.entries.push(upd);
     save(); closeModal(); renderAll();
@@ -682,7 +752,8 @@ const nextInvoiceNo = () => S.settings.invoicePrefix + pad(Number(S.settings.nex
 
 function itemFromEntry(e) {
   const mn = entryMin(e);
-  return { day: isoDay(e.start), startTime: hhmm(e.start), endTime: hhmm(e.end), minutes: mn, desc: e.desc || e.raw || '', amount: pay(mn), entryId: e.id, draft: !e.desc };
+  const segs = e.breaks?.length ? segmentsOf(e).map(([a, b]) => [hhmm(a), hhmm(b)]) : null;
+  return { day: isoDay(e.start), startTime: hhmm(e.start), endTime: hhmm(e.end), ...(segs && segs.length > 1 ? { segs } : {}), minutes: mn, desc: e.desc || e.raw || '', amount: pay(mn), entryId: e.id, draft: !e.desc };
 }
 function bumpNextNumber(no) {
   const p = S.settings.invoicePrefix;
@@ -698,7 +769,9 @@ function invoiceHTML(v) {
   const tot = itemsTotal(v.items);
   const rows = v.items.map((i) => {
     const desc = !i.desc ? `<span class="missing">(description needed)</span>` : i.draft ? `<span class="missing">${esc(i.desc)}</span>` : esc(i.desc);
-    const time = i.startTime ? `${t12(i.startTime)} –${i.endTime ? `<br>${t12(i.endTime)}` : ''}` : '';
+    const time = i.segs?.length > 1
+      ? i.segs.map(([a, b]) => `${t12(a)} –<br>${t12(b)}`).join('<br><span class="seg-gap"></span>')
+      : i.startTime ? `${t12(i.startTime)} –${i.endTime ? `<br>${t12(i.endTime)}` : ''}` : '';
     return `<tr><td class="c-date">${fmtDate(parseDay(i.day))}</td><td class="c-time">${time}</td><td class="c-hrs">${hm(i.minutes)}</td><td>${desc}</td><td class="c-amt">${money(i.amount)}</td></tr>`;
   }).join('');
   return `<div class="paper">
@@ -811,7 +884,7 @@ function buildInvoicePDF(jsPDF, v) {
   doc.autoTable({
     startY: y + 8, margin: { left: M, right: M, top: M, bottom: M },
     head: [['DATE', 'TIME', 'HOURS', 'SERVICE PROVIDED', 'AMOUNT']],
-    body: v.items.map((i) => [fmtDate(parseDay(i.day)), i.startTime ? `${t12(i.startTime)} –\n${t12(i.endTime || '')}`.trim() : '', hm(i.minutes), i.desc || '(description needed)', money(i.amount)]),
+    body: v.items.map((i) => [fmtDate(parseDay(i.day)), i.segs?.length > 1 ? i.segs.map(([a, b]) => `${t12(a)} –\n${t12(b)}`).join('\n') : i.startTime ? `${t12(i.startTime)} –\n${t12(i.endTime || '')}`.trim() : '', hm(i.minutes), i.desc || '(description needed)', money(i.amount)]),
     foot: [['Total', '', hm(tot.minutes), '', money(tot.amount)]],
     theme: 'plain', showFoot: 'lastPage',
     styles: { font: 'helvetica', fontSize: 9.5, textColor: ink, cellPadding: { top: 6, bottom: 6, left: 5, right: 5 }, valign: 'top', overflow: 'linebreak' },
