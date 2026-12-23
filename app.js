@@ -1521,20 +1521,5 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') renderAll(); });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  const hadController = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('sw.js').then((reg) => {
-    // home-screen apps on iPhone have no refresh button, so look for updates whenever the app is opened
-    const check = () => reg.update().catch(() => {});
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
-    setInterval(check, 30 * 60 * 1000);
-  }).catch(() => {});
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || $('#update-bar')) return;
-    const bar = document.createElement('button');
-    bar.id = 'update-bar';
-    bar.className = 'update-bar';
-    bar.innerHTML = '<b>A new version of Clock It is ready.</b> Tap to update ✨';
-    bar.onclick = () => location.reload();
-    document.body.appendChild(bar);
-  });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
 }
