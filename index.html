@@ -58,10 +58,13 @@
         <div class="card">
           <div class="field-label">1. Pick the pay period</div>
           <div class="row wrap gap">
-            <input type="month" id="inv-month" />
+            <div class="week-nav grow" id="wk-nav">
+              <button class="btn ghost small" id="wk-prev" aria-label="Previous week">‹</button>
+              <div class="wk-label" id="wk-label"></div>
+              <button class="btn ghost small" id="wk-next" aria-label="Next week">›</button>
+            </div>
             <div class="seg" id="inv-mode">
-              <button data-mode="first">1st–15th</button>
-              <button data-mode="second">16th–end</button>
+              <button data-mode="week">Weekly</button>
               <button data-mode="custom">Custom</button>
             </div>
           </div>
