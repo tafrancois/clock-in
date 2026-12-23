@@ -10,6 +10,7 @@ const STORE_KEY = 'clockit-v1';
 
 const DEFAULT_SETTINGS = {
   rate: 150,
+  weekStart: 0, // 0 = Sunday, 1 = Monday
   apiKey: '',
   model: 'gemini-flash-latest',
   glossary:
@@ -143,6 +144,14 @@ function periodLabel(startDay, endDay) {
   if (a.getFullYear() === b.getFullYear()) return `${MONTHS[a.getMonth()]} ${a.getDate()} – ${MONTHS[b.getMonth()]} ${b.getDate()}, ${a.getFullYear()}`;
   return `${fmtLongDate(a)} – ${fmtLongDate(b)}`;
 }
+/* Weekly pay period containing `date` (week starts on the day picked in Settings). */
+function weekOf(date) {
+  const d = new Date(date); d.setHours(0, 0, 0, 0);
+  const ws = Number(S.settings.weekStart) || 0;
+  const start = new Date(d); start.setDate(d.getDate() - ((d.getDay() - ws + 7) % 7));
+  const end = new Date(start); end.setDate(start.getDate() + 6);
+  return { start: isoDay(start), end: isoDay(end) };
+}
 function halfMonth(date) {
   const d = new Date(date), y = d.getFullYear(), m = d.getMonth();
   const last = new Date(y, m + 1, 0).getDate();
@@ -269,9 +278,9 @@ function renderHero() {
   lastHeroCents = cents;
   $('#hero-hours').textContent = `${hm(todayMin)} today`;
 
-  const p = halfMonth(now);
+  const p = weekOf(now);
   let periodMin = entriesIn(p.start, p.end).reduce((s, e) => s + entryMin(e), 0) + runningMin();
-  $('#hero-period').textContent = `${money(pay(periodMin))} this period`;
+  $('#hero-period').textContent = `${money(pay(periodMin))} this week`;
 }
 
 function renderClockCard() {
@@ -961,14 +970,14 @@ const isIOSApp = () => window.navigator.standalone === true || matchMedia('(disp
 /* ---------- builder state ---------- */
 const inv = (() => {
   const d = new Date();
-  const p = halfMonth(d);
-  return { view: 'new', mode: d.getDate() <= 15 ? 'first' : 'second', month: `${d.getFullYear()}-${pad(d.getMonth() + 1)}`, start: p.start, end: p.end, no: '', date: isoDay(d), touchedNo: false, openId: null };
+  const p = weekOf(d);
+  return { view: 'new', mode: 'week', week: p.start, start: p.start, end: p.end, no: '', date: isoDay(d), touchedNo: false, openId: null };
 })();
 function invRange() {
   if (inv.mode === 'custom') return { start: inv.start, end: inv.end };
-  const [y, m] = inv.month.split('-').map(Number);
-  return halfMonth(new Date(y, m - 1, inv.mode === 'first' ? 1 : 16));
+  return weekOf(parseDay(inv.week));
 }
+function shiftWeek(n) { const d = parseDay(inv.week); d.setDate(d.getDate() + 7 * n); inv.week = weekOf(d).start; renderBuilder(); }
 function draftInvoice() {
   const range = invRange();
   const list = entriesIn(range.start, range.end);
@@ -985,10 +994,17 @@ function renderInvoices() {
 }
 
 function renderBuilder() {
-  $('#inv-month').value = inv.month;
+  inv.week = weekOf(parseDay(inv.week)).start; // re-align if the week-start setting changed
   $$('#inv-mode button').forEach((b) => b.classList.toggle('on', b.dataset.mode === inv.mode));
   $('#inv-custom').classList.toggle('hidden', inv.mode !== 'custom');
-  $('#inv-month').classList.toggle('hidden', inv.mode === 'custom');
+  $('#wk-nav').classList.toggle('hidden', inv.mode === 'custom');
+  const wr = weekOf(parseDay(inv.week)), thisWk = weekOf(new Date()).start;
+  $('#wk-label').innerHTML = `${periodLabel(wr.start, wr.end)}<small>${wr.start === thisWk ? 'This week' : wr.start === weekOf(new Date(Date.now() - 7 * 864e5)).start ? 'Last week' : ''}</small>`;
+  // nudge about sessions from earlier weeks that never made it onto an invoice
+  const older = S.entries.filter((e) => !e.invoiceNo && isoDay(e.start) < wr.start).sort((a, b) => new Date(a.start) - new Date(b.start));
+  const tip = $('#wk-tip');
+  tip.innerHTML = inv.mode === 'week' && older.length ? `${older.length} session${older.length === 1 ? '' : 's'} from earlier weeks ${older.length === 1 ? "isn't" : "aren't"} on an invoice yet. <button class="linkish" id="wk-oldest">Go to ${periodLabel(weekOf(new Date(older[0].start)).start, weekOf(new Date(older[0].start)).end)}</button>` : '';
+  if ($('#wk-oldest')) $('#wk-oldest').onclick = () => { inv.week = weekOf(new Date(older[0].start)).start; inv.touchedNo = false; renderBuilder(); };
   $('#inv-start').value = inv.start; $('#inv-end').value = inv.end;
   if (!inv.touchedNo) inv.no = nextInvoiceNo();
   $('#inv-no').value = inv.no;
@@ -1115,9 +1131,11 @@ function renderPast() {
 
 /* ---------- builder events ---------- */
 $$('#inv-view button').forEach((b) => (b.onclick = () => { inv.view = b.dataset.v; inv.openId = null; renderInvoices(); }));
-$('#inv-month').onchange = (e) => { inv.month = e.target.value; renderBuilder(); };
+$('#wk-prev').onclick = () => shiftWeek(-1);
+$('#wk-next').onclick = () => shiftWeek(1);
 $$('#inv-mode button').forEach((b) => (b.onclick = () => {
   if (b.dataset.mode === 'custom' && inv.mode !== 'custom') { const r = invRange(); inv.start = r.start; inv.end = r.end; }
+  if (b.dataset.mode === 'week' && inv.mode === 'custom' && inv.start) inv.week = weekOf(parseDay(inv.start)).start;
   inv.mode = b.dataset.mode; renderBuilder();
 }));
 $('#inv-start').onchange = (e) => { inv.start = e.target.value; renderBuilder(); };
@@ -1446,7 +1464,7 @@ function renderSettings() {
 }
 $$('[data-set]').forEach((el) => el.addEventListener('input', () => {
   const k = el.dataset.set;
-  S.settings[k] = el.type === 'number' ? (el.value === '' ? '' : Number(el.value)) : el.value;
+  S.settings[k] = el.type === 'number' || el.dataset.num ? (el.value === '' ? '' : Number(el.value)) : el.value;
   save();
 }));
 $('#btn-toggle-key').onclick = () => { const i = $('[data-set="apiKey"]'); i.type = i.type === 'password' ? 'text' : 'password'; };

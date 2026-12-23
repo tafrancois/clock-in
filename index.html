@@ -28,7 +28,7 @@
         <div class="hero-money" id="hero-money">$0.00</div>
         <div class="hero-sub">
           <span class="sticker pink" id="hero-hours">0:00 today</span>
-          <span class="sticker lime" id="hero-period">$0.00 this period</span>
+          <span class="sticker lime" id="hero-period">$0.00 this week</span>
         </div>
       </header>
 
@@ -56,15 +56,19 @@
       <!-- build a new official invoice from raw hours -->
       <div id="inv-new">
         <div class="card">
-          <div class="field-label">1. Pick the pay period</div>
+          <div class="field-label">1. Pick the week</div>
           <div class="row wrap gap">
-            <input type="month" id="inv-month" />
+            <div class="week-nav grow" id="wk-nav">
+              <button class="btn ghost small" id="wk-prev" aria-label="Previous week">‹</button>
+              <div class="wk-label" id="wk-label"></div>
+              <button class="btn ghost small" id="wk-next" aria-label="Next week">›</button>
+            </div>
             <div class="seg" id="inv-mode">
-              <button data-mode="first">1st–15th</button>
-              <button data-mode="second">16th–end</button>
+              <button data-mode="week">Weekly</button>
               <button data-mode="custom">Custom</button>
             </div>
           </div>
+          <p class="hint" id="wk-tip"></p>
           <div class="row wrap gap hidden" id="inv-custom">
             <label>From <input type="date" id="inv-start" /></label>
             <label>To <input type="date" id="inv-end" /></label>
@@ -132,6 +136,12 @@
       <div class="card">
         <h3>Pay</h3>
         <label>Hourly rate ($) <input type="number" step="0.01" min="0" data-set="rate" /></label>
+        <label>Invoice week starts on
+          <select data-set="weekStart" data-num="1">
+            <option value="0">Sunday (Sun–Sat)</option>
+            <option value="1">Monday (Mon–Sun)</option>
+          </select>
+        </label>
       </div>
 
       <div class="card">
@@ -184,7 +194,7 @@
           <label class="btn ghost">Restore Backup <input type="file" id="file-import" accept="application/json" hidden /></label>
         </div>
       </div>
-      <p class="hint center">Clock It v1.5</p>
+      <p class="hint center">Clock It v1.6</p>
     </section>
   </main>
 
