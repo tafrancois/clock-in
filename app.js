@@ -143,13 +143,6 @@ function periodLabel(startDay, endDay) {
   if (a.getFullYear() === b.getFullYear()) return `${MONTHS[a.getMonth()]} ${a.getDate()} – ${MONTHS[b.getMonth()]} ${b.getDate()}, ${a.getFullYear()}`;
   return `${fmtLongDate(a)} – ${fmtLongDate(b)}`;
 }
-/* Weekly pay period: Saturday through Friday (invoices are submitted on Fridays). */
-function weekOf(date) {
-  const d = new Date(date); d.setHours(0, 0, 0, 0);
-  const start = new Date(d); start.setDate(d.getDate() - ((d.getDay() + 1) % 7)); // back to Saturday
-  const end = new Date(start); end.setDate(start.getDate() + 6); // Friday
-  return { start: isoDay(start), end: isoDay(end) };
-}
 function halfMonth(date) {
   const d = new Date(date), y = d.getFullYear(), m = d.getMonth();
   const last = new Date(y, m + 1, 0).getDate();
@@ -276,7 +269,7 @@ function renderHero() {
   lastHeroCents = cents;
   $('#hero-hours').textContent = `${hm(todayMin)} today`;
 
-  const p = weekOf(now);
+  const p = halfMonth(now);
   let periodMin = entriesIn(p.start, p.end).reduce((s, e) => s + entryMin(e), 0) + runningMin();
   $('#hero-period').textContent = `${money(pay(periodMin))} this period`;
 }
@@ -968,14 +961,14 @@ const isIOSApp = () => window.navigator.standalone === true || matchMedia('(disp
 /* ---------- builder state ---------- */
 const inv = (() => {
   const d = new Date();
-  const p = weekOf(d);
-  return { view: 'new', mode: 'week', week: p.start, start: p.start, end: p.end, no: '', date: isoDay(d), touchedNo: false, openId: null };
+  const p = halfMonth(d);
+  return { view: 'new', mode: d.getDate() <= 15 ? 'first' : 'second', month: `${d.getFullYear()}-${pad(d.getMonth() + 1)}`, start: p.start, end: p.end, no: '', date: isoDay(d), touchedNo: false, openId: null };
 })();
 function invRange() {
   if (inv.mode === 'custom') return { start: inv.start, end: inv.end };
-  return weekOf(parseDay(inv.week));
+  const [y, m] = inv.month.split('-').map(Number);
+  return halfMonth(new Date(y, m - 1, inv.mode === 'first' ? 1 : 16));
 }
-function shiftWeek(n) { const d = parseDay(inv.week); d.setDate(d.getDate() + 7 * n); inv.week = weekOf(d).start; renderBuilder(); }
 function draftInvoice() {
   const range = invRange();
   const list = entriesIn(range.start, range.end);
@@ -992,11 +985,10 @@ function renderInvoices() {
 }
 
 function renderBuilder() {
+  $('#inv-month').value = inv.month;
   $$('#inv-mode button').forEach((b) => b.classList.toggle('on', b.dataset.mode === inv.mode));
   $('#inv-custom').classList.toggle('hidden', inv.mode !== 'custom');
-  $('#wk-nav').classList.toggle('hidden', inv.mode === 'custom');
-  const wr = weekOf(parseDay(inv.week));
-  $('#wk-label').textContent = periodLabel(wr.start, wr.end);
+  $('#inv-month').classList.toggle('hidden', inv.mode === 'custom');
   $('#inv-start').value = inv.start; $('#inv-end').value = inv.end;
   if (!inv.touchedNo) inv.no = nextInvoiceNo();
   $('#inv-no').value = inv.no;
@@ -1123,8 +1115,7 @@ function renderPast() {
 
 /* ---------- builder events ---------- */
 $$('#inv-view button').forEach((b) => (b.onclick = () => { inv.view = b.dataset.v; inv.openId = null; renderInvoices(); }));
-$('#wk-prev').onclick = () => shiftWeek(-1);
-$('#wk-next').onclick = () => shiftWeek(1);
+$('#inv-month').onchange = (e) => { inv.month = e.target.value; renderBuilder(); };
 $$('#inv-mode button').forEach((b) => (b.onclick = () => {
   if (b.dataset.mode === 'custom' && inv.mode !== 'custom') { const r = invRange(); inv.start = r.start; inv.end = r.end; }
   inv.mode = b.dataset.mode; renderBuilder();

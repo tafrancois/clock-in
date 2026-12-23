@@ -364,8 +364,3 @@ input::-webkit-date-and-time-value { text-align: left; }
 .brk-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 10px; padding: 4px 10px 8px; margin-top: 8px; border-left: 3px solid var(--line-2); background: var(--sky); }
 .brk-row .b-x { margin-bottom: 6px; }
 .paper .seg-gap { display: block; height: 4px; }
-
-/* weekly pay period picker */
-.week-nav { display: flex; align-items: center; gap: 8px; }
-.week-nav .btn { font-size: 22px; padding: 4px 14px; line-height: 1; }
-.wk-label { flex: 1; text-align: center; font-weight: 700; font-size: 18px; }
